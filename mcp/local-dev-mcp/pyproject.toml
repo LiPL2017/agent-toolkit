@@ -1,0 +1,16 @@
+[project]
+name = "local-dev-mcp"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "anyio>=4,<5",
+    "httptools>=0.9,<1",
+    "mcp>=1.30,<2",
+    "pydantic>=2.11,<3",
+    "PyJWT>=2.15,<3",
+    "starlette>=0.48,<2",
+    "uvicorn>=0.40,<1",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28,<1"]

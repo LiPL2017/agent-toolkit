@@ -1,10 +1,18 @@
-# Agent Colab Studio
+# Agent Toolkit
 
-Reusable **Agent Skills** for automated AI film, image, and video production on Google Colab GPUs via `google-colab-cli`.
+Reusable Agent Skills and MCP servers for software development and AI media production.
 
 Designed for **Antigravity**, **Codex**, **Gemini CLI**, **Claude Code**, and other agents supporting the [Agent Skills](https://agentskills.io/specification) format.
 
-## Included Skills
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| [`colab-media-pipeline`](./skills/colab-media-pipeline/SKILL.md) | Generate images and video on Google Colab GPUs via `google-colab-cli`. |
+| [`codex`](./skills/codex/SKILL.md) | Use Codex CLI for peer review and delegated implementation. |
+| [`local-dev-mcp`](./mcp/local-dev-mcp/README.md) | Give Gemini Web access to a selected Windows development workspace through Cloudflare Tunnel and OAuth 2.0. |
+
+## Colab Media Pipeline
 
 ### [`colab-media-pipeline`](./skills/colab-media-pipeline/SKILL.md)
 Batch image and video rendering on Google Colab GPUs (**L4 24GB** / **A100 40GB**) with:
@@ -35,18 +43,18 @@ Copy or symlink the skill folder into your project or global agent skills direct
 ```bash
 # Inside your media project root:
 mkdir -p .agents/skills
-cp -r path/to/agent-colab-studio/skills/colab-media-pipeline .agents/skills/
+cp -r path/to/agent-toolkit/skills/colab-media-pipeline .agents/skills/
 ```
 
 ### Global (available across all projects on your machine)
 ```bash
 # Cross-runtime (Codex / Gemini CLI / Copilot CLI):
 mkdir -p ~/.agents/skills
-cp -r path/to/agent-colab-studio/skills/colab-media-pipeline ~/.agents/skills/
+cp -r path/to/agent-toolkit/skills/colab-media-pipeline ~/.agents/skills/
 
 # Antigravity global:
 mkdir -p ~/.gemini/config/skills
-cp -r path/to/agent-colab-studio/skills/colab-media-pipeline ~/.gemini/config/skills/
+cp -r path/to/agent-toolkit/skills/colab-media-pipeline ~/.gemini/config/skills/
 ```
 
 ## Quick Usage
