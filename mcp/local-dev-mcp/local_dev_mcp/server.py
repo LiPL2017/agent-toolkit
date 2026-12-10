@@ -1,16 +1,16 @@
 import json
 from functools import partial
-from typing import Annotated, Literal
+from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 
-from anyio import to_thread
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
 from mcp.server.auth.routes import build_metadata, build_resource_metadata_url, cors_middleware
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, ToolAnnotations
 from pydantic import Field, StringConstraints
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
@@ -19,12 +19,11 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .bash import run_bash
-from .commands import git_diff_args, run_command, run_git_readonly, text_result
+from .commands import text_result
 from .config import Config
 from .oauth import SCOPE, StaticOAuth
-from .permissions import command_arguments
 from .request_log import MAX_MCP_BODY_BYTES, RequestLog
-from .workspace import MAX_FILE_BYTES, Workspace, file_action
+from .workspace import IMAGE_MIME_TYPES, MAX_FILE_BYTES, Workspace, file_action
 
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -65,7 +64,10 @@ def create_app(config: Config) -> Starlette:
     )
     mcp = FastMCP(
         'local-dev-mcp',
-        instructions='Work inside the configured local development workspace. Use relative paths and read existing files before replacing their contents.',
+        instructions=(
+            'Work inside the configured local development workspace. Use relative paths, prefer edit_file '
+            'for targeted modifications, and read existing files before replacing their contents.'
+        ),
         json_response=True, stateless_http=True, max_request_body_size=MAX_MCP_BODY_BYTES,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         auth_server_provider=StaticOAuth(config),
@@ -80,48 +82,77 @@ def create_app(config: Config) -> Starlette:
         paths = await file_action(workspace.find, path, query, limit)
         return json.dumps(paths, ensure_ascii=False)
 
-    async def read_file(path: FilePath) -> str:
-        """Read the full UTF-8 text of a workspace file, up to 128 KiB."""
-        return await file_action(workspace.read, path)
+    async def search_text(
+        query: Annotated[str, StringConstraints(min_length=1, max_length=500)],
+        path: FilePath = '.',
+        regex: bool = False,
+        case_sensitive: bool = False,
+        glob: Annotated[str, StringConstraints(min_length=1, max_length=200)] = '*',
+        max_results: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> str:
+        """Search UTF-8 workspace files by literal text or regular expression, returning path:line:text matches."""
+        return await file_action(
+            partial(workspace.search, query, path, regex=regex, case_sensitive=case_sensitive,
+                    glob=glob, max_results=max_results)
+        )
+
+    async def read_file(
+        path: FilePath,
+        start_line: Annotated[int, Field(ge=1)] | None = None,
+        end_line: Annotated[int, Field(ge=1)] | None = None,
+    ) -> CallToolResult:
+        """Read a UTF-8 text file (full up to 128 KiB, or numbered start_line/end_line slice) or an image (.png/.jpg/.jpeg/.webp/.gif; files >1 MiB are auto-resized and WebP-compressed)."""
+        if Path(path).suffix.casefold() in IMAGE_MIME_TYPES:
+            data, mime = await file_action(partial(workspace.read_image, path, start_line=start_line, end_line=end_line))
+            return CallToolResult(content=[ImageContent(type='image', data=data, mimeType=mime)])
+        text = await file_action(partial(workspace.read, path, start_line=start_line, end_line=end_line))
+        return text_result(text)
+
+    async def edit_file(
+        path: FilePath,
+        old_text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_FILE_BYTES)],
+        new_text: Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES)],
+        replace_all: bool = False,
+    ) -> str:
+        """Replace an exact text snippet inside an existing UTF-8 workspace file."""
+        return await file_action(partial(workspace.edit, path, old_text, new_text, replace_all=replace_all))
 
     async def write_file(path: FilePath, content: Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES)]) -> str:
-        """Create a UTF-8 file or replace its entire contents. The parent directory must already exist."""
+        """Create a UTF-8 file (auto-creating missing parent directories) or replace its entire contents."""
         return await file_action(workspace.write, path, content)
+
+    async def move_file(source: FilePath, destination: FilePath, overwrite: bool = False) -> str:
+        """Move or rename a single regular file within the workspace, creating missing parent directories."""
+        return await file_action(partial(workspace.move, source, destination, overwrite=overwrite))
+
+    async def delete_file(path: FilePath) -> str:
+        """Delete a single regular file within the workspace."""
+        return await file_action(workspace.delete, path)
 
     if permissions.discoverable('find_files'):
         mcp.add_tool(find_files, annotations=READ_ONLY, structured_output=False)
+    if permissions.discoverable('search_text'):
+        mcp.add_tool(search_text, annotations=READ_ONLY, structured_output=False)
     if permissions.discoverable('read_file'):
         mcp.add_tool(read_file, annotations=READ_ONLY, structured_output=False)
+    if permissions.discoverable('edit_file'):
+        mcp.add_tool(edit_file, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                     idempotentHint=False, openWorldHint=False), structured_output=False)
     if permissions.discoverable('write_file'):
         mcp.add_tool(write_file, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
                      idempotentHint=True, openWorldHint=False), structured_output=False)
+    if permissions.discoverable('move_file'):
+        mcp.add_tool(move_file, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                     idempotentHint=False, openWorldHint=False), structured_output=False)
+    if permissions.discoverable('delete_file'):
+        mcp.add_tool(delete_file, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                     idempotentHint=False, openWorldHint=False), structured_output=False)
 
     if permissions.discoverable('bash'):
-        @mcp.tool(annotations=READ_ONLY)
-        async def bash(command: Annotated[str, StringConstraints(min_length=1, max_length=4096)]) -> CallToolResult:
-            """Run one read-only command in the workspace. Supports pwd, ls, cat, find, grep and selected Git queries."""
-            return await run_bash(workspace, config.git_executable, command)
-
-    if permissions.discoverable('git_diff') and config.git_executable is not None:
-        @mcp.tool(annotations=READ_ONLY)
-        async def git_diff(path: FilePath, staged: bool = False) -> CallToolResult:
-            """Show the unstaged or staged Git diff for a single workspace file."""
-            resolved = await file_action(workspace.diff_path, path)
-            args = git_diff_args(resolved, staged)
-            command = command_arguments(config.git_executable, args)
-            await to_thread.run_sync(partial(permissions.require, 'git_diff', path=resolved, command=command))
-            return await run_git_readonly(config.git_executable, args, config.root)
-
-    if permissions.discoverable('run_task') and config.tasks:
-        TaskName = Literal[tuple(config.tasks)]
-
         @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
-        async def run_task(name: TaskName) -> CallToolResult:
-            """Run a locally configured development task with its fixed arguments from the workspace directory."""
-            task = config.tasks[name]
-            command = command_arguments(task.executable, task.args)
-            await to_thread.run_sync(partial(permissions.require, 'run_task', command=command))
-            return await run_command(task.executable, task.args, config.root)
+        async def bash(command: Annotated[str, StringConstraints(min_length=1, max_length=4096)]) -> CallToolResult:
+            """Run one permission-controlled command in the workspace without shell chaining or redirection."""
+            return await run_bash(workspace, config.git_executable, command)
 
     app = mcp.streamable_http_app()
     app.router.redirect_slashes = False

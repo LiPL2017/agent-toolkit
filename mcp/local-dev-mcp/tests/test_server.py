@@ -39,9 +39,9 @@ class ConfigTests(unittest.TestCase):
         from local_dev_mcp.permissions import PermissionConfig
 
         policy = PermissionConfig(allow=['Bash(git:*)'], deny=['Bash(git:push)']).policy()
-        self.assertEqual(policy.decision('run_task', command=('git', 'status')), 'allow')
-        self.assertEqual(policy.decision('run_task', command=('git', '-C', 'repo', 'push', 'origin')), 'deny')
-        self.assertEqual(policy.decision('run_task', command=('git', 'diff', '--', 'push')), 'allow')
+        self.assertEqual(policy.decision('bash', command=('git', 'status')), 'allow')
+        self.assertEqual(policy.decision('bash', command=('git', '-C', 'repo', 'push', 'origin')), 'deny')
+        self.assertEqual(policy.decision('bash', command=('git', 'diff', '--', 'push')), 'allow')
 
     def test_file_patterns_respect_root_and_directory_depth(self):
         from local_dev_mcp.permissions import PermissionConfig
@@ -109,7 +109,6 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(loaded.oauth_client_id, CLIENT_ID)
             self.assertEqual(loaded.public_url, f'{ISSUER}/mcp')
             self.assertEqual(loaded.port, PORT)
-            self.assertEqual(loaded.tasks, {})
 
             exposed = project / 'config.json'
             exposed.write_text(json.dumps(config), encoding='utf-8')
@@ -151,11 +150,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         subprocess.run([git, '-c', f'core.excludesFile={base / "git-ignore"}', 'add', '--', 'src/example.txt'],
                        cwd=self.project, check=True)
         config = config_data(self.project)
-        config.update(gitExecutable=git, tasks={
-            'test': {'executable': sys.executable, 'args': ['-c', 'import sys; sys.stdout.buffer.write(open("src/example.txt", "rb").read())']},
-            'fail': {'executable': sys.executable, 'args': ['-c', 'import sys; sys.exit("failing check")']},
-            'verbose': {'executable': sys.executable, 'args': ['-c', 'import sys; sys.stdout.buffer.write(b"a" * (16 * 1024 * 1024))']},
-        })
+        config.update(gitExecutable=git)
         config_path = base / 'config.json'
         config_path.write_text(json.dumps(config), encoding='utf-8')
         self.config = load_config(config_path)
@@ -306,7 +301,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         from local_dev_mcp.server import create_app
 
         self.app = create_app(self.config.model_copy(update={
-            'allowed_tools': {'find_files', 'read_file', 'write_file', 'git_diff', 'run_task'},
+            'allowed_tools': {'find_files', 'read_file', 'write_file', 'bash'},
         }))
         async with self.app.router.lifespan_context(self.app), self.http_client() as client:
             token = (await self.token(client))['access_token']
@@ -316,7 +311,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     await mcp.initialize()
                     tools = await mcp.list_tools()
                     self.assertEqual({tool.name for tool in tools.tools},
-                                     {'find_files', 'read_file', 'write_file', 'git_diff', 'run_task'})
+                                     {'find_files', 'read_file', 'write_file', 'bash'})
                     result = await mcp.call_tool('find_files', {'query': '.txt'})
                     self.assertEqual(json.loads(result.content[0].text), ['src/example.txt'])
                     for path in ['../outside/outside.txt', '.env', 'linked.txt', 'outside/outside.txt', 'src/example.txt:stream']:
@@ -333,29 +328,32 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     result = await mcp.call_tool('write_file', {'path': 'src/new.txt', 'content': 'new'})
                     self.assertFalse(result.isError)
                     self.assertEqual((self.project / 'src/new.txt').read_bytes(), b'new')
-                    for staged, line in [(False, '+更新'), (True, '+original')]:
-                        result = await mcp.call_tool('git_diff', {'path': 'src/example.txt', 'staged': staged})
+                    for command, line in [('git diff -- src/example.txt', '+更新'), ('git diff --staged -- src/example.txt', '+original')]:
+                        result = await mcp.call_tool('bash', {'command': command})
                         self.assertIn(line, result.content[0].text)
-                    result = await mcp.call_tool('run_task', {'name': 'test'})
-                    self.assertFalse(result.isError)
+                    result = await mcp.call_tool('bash', {
+                        'command': 'python -c "import sys; sys.stdout.buffer.write(open(\'src/example.txt\', \'rb\').read())"',
+                    })
+                    self.assertFalse(result.isError, result.content[0].text)
                     self.assertEqual(result.content[0].text.strip(), '更新')
-                    for name, message in [('unconfigured', ''), ('fail', 'failing check'), ('verbose', 'exceeded')]:
+                    for command, message in [
+                        ('python -c "import sys; sys.exit(\'failing check\')"', 'failing check'),
+                        ('python -c "import sys; sys.stdout.buffer.write(b\'a\' * (16 * 1024 * 1024))"', 'exceeded'),
+                    ]:
                         async with asyncio.timeout(5):
-                            result = await mcp.call_tool('run_task', {'name': name})
-                        self.assertTrue(result.isError, name)
+                            result = await mcp.call_tool('bash', {'command': command})
+                        self.assertTrue(result.isError, command)
                         self.assertIn(message, result.content[0].text)
 
-    async def test_bash_supports_workspace_queries_and_read_only_git(self):
+    async def test_bash_runs_allowed_commands_and_enforces_boundaries(self):
         from local_dev_mcp.permissions import PermissionConfig
         from local_dev_mcp.server import create_app
 
         self.app = create_app(self.config.model_copy(update={'permissions': PermissionConfig(
-            allow=['Read', 'Bash(cat:*)', 'Bash(ls:*)', 'Bash(find:*)', 'Bash(grep:*)', 'Bash(git:*)'],
-            deny=['Read(./src/private.txt)'],
+            allow=['Read', 'Bash(python -c *)', 'Bash(git:*)'],
+            deny=['Bash(git:push)'],
+            ask=['Bash(python -m *)'],
         )}))
-        (self.project / 'src/private.txt').write_text('private', encoding='utf-8')
-        (self.project / 'new-dir').mkdir()
-        (self.project / 'new-dir/pipes.txt').write_text('one|two', encoding='utf-8')
         async with self.app.router.lifespan_context(self.app), self.http_client() as client:
             token = (await self.token(client))['access_token']
             client.headers['Authorization'] = f'Bearer {token}'
@@ -364,28 +362,29 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     await mcp.initialize()
                     self.assertIn('bash', {tool.name for tool in (await mcp.list_tools()).tools})
                     for command, expected in [
-                        ('ls src', 'example.txt'),
-                        ('find src -type f -name "*.txt"', 'src/example.txt'),
-                        ('cat "src/example.txt"', 'original'),
-                        ("grep -n -F 'origin' src/example.txt", '1:original'),
-                        ("grep -F '|' new-dir/pipes.txt", 'one|two'),
+                        ('python -c "print(open(\'src/example.txt\').read())"', 'original'),
                         ('git status --short', 'A  src/example.txt'),
-                        ('git status --short', '?? new-dir/pipes.txt'),
                         ('git diff --staged -- src/example.txt', '+original'),
                     ]:
                         result = await mcp.call_tool('bash', {'command': command})
                         self.assertFalse(result.isError, result.content[0].text)
                         self.assertIn(expected, result.content[0].text)
-                        self.assertNotIn('private.txt', result.content[0].text)
-                    for command in ['pwd', 'cat src/private.txt', 'cat ../outside/outside.txt',
-                                    'cat src/example.txt > out.txt', 'rm -rf src', 'git -C . push',
-                                    'find . -delete', 'git log --output=out.txt']:
+                    for command in [
+                        'python -c "print(1)" > out.txt',
+                        'python -c "print(1)" | more',
+                        'rm -rf src',
+                        'git -C . push',
+                        './local.exe',
+                    ]:
                         result = await mcp.call_tool('bash', {'command': command})
                         self.assertTrue(result.isError, command)
-                    result = await mcp.call_tool('bash', {'command': 'cat src/missing.txt'})
-                    self.assertIn('Workspace path was not found', result.content[0].text)
-                    self.assertNotIn(str(self.project), result.content[0].text)
-                    self.assertEqual((self.project / 'src/example.txt').read_text(encoding='utf-8'), 'original')
+                    with patch('sys.stdin.isatty', return_value=False):
+                        denied = await mcp.call_tool('bash', {'command': 'python -m platform'})
+                    self.assertTrue(denied.isError)
+                    self.assertIn('approval', denied.content[0].text.lower())
+                    with patch('sys.stdin.isatty', return_value=True), patch('builtins.input', return_value='y'):
+                        approved = await mcp.call_tool('bash', {'command': 'python -m platform'})
+                    self.assertFalse(approved.isError, approved.content[0].text)
                     self.assertFalse((self.project / 'out.txt').exists())
                     subprocess.run([self.config.git_executable, '-c', f'core.hooksPath={self.outside / "no-hooks"}',
                                     '-c', 'user.name=MCP Fixture', '-c', 'user.email=mcp@example.invalid',
@@ -415,7 +414,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         from local_dev_mcp.server import create_app
 
         for allowed, blocked_tool, arguments in [
-            (None, 'run_task', {'name': 'test'}),
+            (None, 'bash', {'command': 'git status'}),
             ({'read_file'}, 'write_file', {'path': 'src/example.txt', 'content': 'blocked'}),
         ]:
             with self.subTest(blocked_tool=blocked_tool):
@@ -428,8 +427,12 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     listing = await client.post('/mcp', json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
                     self.assertEqual(listing.status_code, 200)
                     tools = listing.json()['result']['tools']
-                    self.assertEqual({tool['name'] for tool in tools},
-                                     allowed if allowed is not None else {'find_files', 'read_file', 'write_file'})
+                    self.assertEqual(
+                        {tool['name'] for tool in tools},
+                        allowed if allowed is not None else {
+                            'find_files', 'search_text', 'read_file', 'edit_file', 'write_file', 'move_file', 'delete_file',
+                        },
+                    )
                     response = await client.post('/mcp', json={'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
                                                               'params': {'name': blocked_tool, 'arguments': arguments}})
                     self.assertEqual(response.status_code, 200)
@@ -472,3 +475,223 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((self.project / 'src/needs-review.txt').read_text(encoding='utf-8'), 'approved')
                     result = await mcp.call_tool('write_file', {'path': 'src/allowed.txt', 'content': 'allowed'})
                     self.assertFalse(result.isError)
+
+    async def test_edit_file_and_nested_write_file(self):
+        from local_dev_mcp.permissions import PermissionConfig
+        from local_dev_mcp.server import create_app
+
+        rules = PermissionConfig(
+            allow=['Read', 'Edit(./src/**)', 'Write(./src/**)'],
+            deny=['Read(./src/blocked.txt)'],
+            ask=['Write(./src/review/**)'],
+        )
+        (self.project / 'src/blocked.txt').write_text('secret\n', encoding='utf-8')
+        (self.project / 'src/crlf.txt').write_bytes(b'alpha\r\nbeta\r\nalpha\r\n')
+        self.app = create_app(self.config.model_copy(update={'permissions': rules}))
+        async with self.app.router.lifespan_context(self.app), self.http_client() as client:
+            token = (await self.token(client))['access_token']
+            client.headers['Authorization'] = f'Bearer {token}'
+            async with streamable_http_client(str(client.base_url.join('/mcp')), http_client=client) as (reader, writer, _):
+                async with ClientSession(reader, writer) as mcp:
+                    await mcp.initialize()
+                    # write_file 自动创建多层父目录
+                    result = await mcp.call_tool('write_file', {'path': 'src/nested/deep/app.py', 'content': 'x = 1\ny = 2\n'})
+                    self.assertFalse(result.isError, result.content[0].text)
+                    self.assertEqual((self.project / 'src/nested/deep/app.py').read_text(encoding='utf-8'), 'x = 1\ny = 2\n')
+
+                    # 未批准或被拒绝的写入不得提前创建父目录
+                    with patch('sys.stdin.isatty', return_value=False):
+                        denied = await mcp.call_tool('write_file', {'path': 'src/review/sub/file.txt', 'content': 'nope'})
+                    self.assertTrue(denied.isError)
+                    self.assertFalse((self.project / 'src/review').exists())
+                    for bad_path in ('outside/nested/escape.txt', 'src/.git/hooks.txt'):
+                        bad = await mcp.call_tool('write_file', {'path': bad_path, 'content': 'nope'})
+                        self.assertTrue(bad.isError, bad_path)
+
+                    # edit_file 单次替换
+                    res = await mcp.call_tool('edit_file', {
+                        'path': 'src/nested/deep/app.py', 'old_text': 'x = 1', 'new_text': 'x = 42',
+                    })
+                    self.assertFalse(res.isError, res.content[0].text)
+                    self.assertEqual((self.project / 'src/nested/deep/app.py').read_text(encoding='utf-8'), 'x = 42\ny = 2\n')
+
+                    # 多次命中默认拒绝，replace_all=True 时全部替换
+                    ambiguous = await mcp.call_tool('edit_file', {
+                        'path': 'src/crlf.txt', 'old_text': 'alpha', 'new_text': 'ALPHA',
+                    })
+                    self.assertTrue(ambiguous.isError)
+                    self.assertIn('matched 2 times', ambiguous.content[0].text)
+                    all_ok = await mcp.call_tool('edit_file', {
+                        'path': 'src/crlf.txt', 'old_text': 'alpha', 'new_text': 'ALPHA', 'replace_all': True,
+                    })
+                    self.assertFalse(all_ok.isError, all_ok.content[0].text)
+                    # 传入 LF 片段编辑 CRLF 文件时保持 CRLF 换行
+                    crlf_ok = await mcp.call_tool('edit_file', {
+                        'path': 'src/crlf.txt', 'old_text': 'ALPHA\nbeta', 'new_text': 'ONE\nTWO',
+                    })
+                    self.assertFalse(crlf_ok.isError, crlf_ok.content[0].text)
+                    self.assertEqual((self.project / 'src/crlf.txt').read_bytes(), b'ONE\r\nTWO\r\nALPHA\r\n')
+
+                    # 未命中、受限路径、硬链接与目录联接均拒绝
+                    for args in [
+                        {'path': 'src/crlf.txt', 'old_text': 'missing', 'new_text': 'x'},
+                        {'path': 'src/blocked.txt', 'old_text': 'secret', 'new_text': 'x'},
+                        {'path': 'linked.txt', 'old_text': 'outside', 'new_text': 'x'},
+                        {'path': 'outside/outside.txt', 'old_text': 'outside', 'new_text': 'x'},
+                    ]:
+                        err = await mcp.call_tool('edit_file', args)
+                        self.assertTrue(err.isError, str(args))
+
+    async def test_ranged_read_file_and_search_text(self):
+        from local_dev_mcp.permissions import PermissionConfig
+        from local_dev_mcp.server import create_app
+
+        rules = PermissionConfig(allow=['Read'], deny=['Read(./src/private.py)'])
+        # 构造超过 128 KiB 的大文件，验证全文读报错但分段读正常
+        big_lines = [f'line-{i:04d} ' + ('x' * 70) for i in range(1, 2201)]
+        (self.project / 'src/big.log').write_text('\n'.join(big_lines) + '\n', encoding='utf-8')
+        (self.project / 'src/code.py').write_text('def Foo():\n    return 123\n# foo_bar = 456\n', encoding='utf-8')
+        (self.project / 'src/private.py').write_text('def Foo():\n    return 999\n', encoding='utf-8')
+        (self.project / 'src/bin.dat').write_bytes(b'\x00\x01Foo\x02')
+        self.app = create_app(self.config.model_copy(update={'permissions': rules}))
+        async with self.app.router.lifespan_context(self.app), self.http_client() as client:
+            token = (await self.token(client))['access_token']
+            client.headers['Authorization'] = f'Bearer {token}'
+            async with streamable_http_client(str(client.base_url.join('/mcp')), http_client=client) as (reader, writer, _):
+                async with ClientSession(reader, writer) as mcp:
+                    await mcp.initialize()
+                    full_err = await mcp.call_tool('read_file', {'path': 'src/big.log'})
+                    self.assertTrue(full_err.isError)
+                    self.assertIn('start_line', full_err.content[0].text)
+
+                    sliced = await mcp.call_tool('read_file', {'path': 'src/big.log', 'start_line': 1500, 'end_line': 1502})
+                    self.assertFalse(sliced.isError, sliced.content[0].text)
+                    self.assertEqual(
+                        sliced.content[0].text.splitlines(),
+                        [f'1500: {big_lines[1499]}', f'1501: {big_lines[1500]}', f'1502: {big_lines[1501]}'],
+                    )
+                    bad_range = await mcp.call_tool('read_file', {'path': 'src/code.py', 'start_line': 5, 'end_line': 2})
+                    self.assertTrue(bad_range.isError)
+                    oob = await mcp.call_tool('read_file', {'path': 'src/code.py', 'start_line': 99})
+                    self.assertTrue(oob.isError)
+
+                    # search_text: 字面大小写不敏感、正则、glob、单文件、max_results 及权限过滤
+                    found = await mcp.call_tool('search_text', {'query': 'foo', 'glob': '*.py'})
+                    self.assertFalse(found.isError, found.content[0].text)
+                    self.assertIn('src/code.py:1:def Foo():', found.content[0].text)
+                    self.assertIn('src/code.py:3:# foo_bar = 456', found.content[0].text)
+                    self.assertNotIn('private.py', found.content[0].text)
+                    self.assertNotIn('bin.dat', found.content[0].text)
+
+                    cs = await mcp.call_tool('search_text', {'query': 'Foo', 'path': 'src/code.py', 'case_sensitive': True})
+                    self.assertFalse(cs.isError, cs.content[0].text)
+                    self.assertEqual(cs.content[0].text, 'src/code.py:1:def Foo():')
+
+                    rx = await mcp.call_tool('search_text', {'query': r'return\s+\d+', 'regex': True, 'glob': '*.py'})
+                    self.assertFalse(rx.isError, rx.content[0].text)
+                    self.assertEqual(rx.content[0].text, 'src/code.py:2:    return 123')
+
+                    capped = await mcp.call_tool('search_text', {'query': 'line-', 'path': 'src/big.log', 'max_results': 2})
+                    self.assertFalse(capped.isError, capped.content[0].text)
+                    self.assertIn('stopped at 2 matches', capped.content[0].text)
+
+                    bad_rx = await mcp.call_tool('search_text', {'query': '[unclosed', 'regex': True})
+                    self.assertTrue(bad_rx.isError)
+
+                    # read_file 读取图片返回原生 ImageContent，并拒绝行号参数
+                    png_bytes = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+                    (self.project / 'src/preview.png').write_bytes(png_bytes)
+                    img = await mcp.call_tool('read_file', {'path': 'src/preview.png'})
+                    self.assertFalse(img.isError, str(img.content))
+                    self.assertEqual(img.content[0].type, 'image')
+                    self.assertEqual(img.content[0].mimeType, 'image/png')
+                    self.assertEqual(base64.b64decode(img.content[0].data), png_bytes)
+                    img_range = await mcp.call_tool('read_file', {'path': 'src/preview.png', 'start_line': 1})
+                    self.assertTrue(img_range.isError)
+
+                    # 超过 1 MiB 的 2K+ PNG 自动缩放到长边 <= 2048 并转为 WebP
+                    import io
+                    from PIL import Image
+
+                    big_img = Image.frombytes('RGB', (2400, 1600), os.urandom(2400 * 1600 * 3))
+                    big_img.save(self.project / 'src/big2k.png', format='PNG', compress_level=1)
+                    raw_size = (self.project / 'src/big2k.png').stat().st_size
+                    self.assertGreater(raw_size, 1024 * 1024)
+                    compressed = await mcp.call_tool('read_file', {'path': 'src/big2k.png'})
+                    self.assertFalse(compressed.isError, str(compressed.content))
+                    self.assertEqual(compressed.content[0].mimeType, 'image/webp')
+                    decoded = base64.b64decode(compressed.content[0].data)
+                    self.assertLess(len(decoded), raw_size)
+                    with Image.open(io.BytesIO(decoded)) as out_img:
+                        self.assertLessEqual(max(out_img.size), 2048)
+
+    async def test_move_file_and_delete_file(self):
+        from local_dev_mcp.permissions import PermissionConfig
+        from local_dev_mcp.server import create_app
+
+        rules = PermissionConfig(
+            allow=['Read', 'Edit(./src/**)', 'Write(./src/**)'],
+            deny=['Read(./src/blocked.txt)'],
+            ask=['Delete'],
+        )
+        (self.project / 'src/blocked.txt').write_text('secret', encoding='utf-8')
+        (self.project / 'src/existing.txt').write_text('keep', encoding='utf-8')
+        self.app = create_app(self.config.model_copy(update={'permissions': rules}))
+        async with self.app.router.lifespan_context(self.app), self.http_client() as client:
+            token = (await self.token(client))['access_token']
+            client.headers['Authorization'] = f'Bearer {token}'
+            async with streamable_http_client(str(client.base_url.join('/mcp')), http_client=client) as (reader, writer, _):
+                async with ClientSession(reader, writer) as mcp:
+                    await mcp.initialize()
+                    # move_file 自动创建目标父目录
+                    moved = await mcp.call_tool('move_file', {
+                        'source': 'src/example.txt', 'destination': 'src/moved/sub/renamed.txt',
+                    })
+                    self.assertFalse(moved.isError, moved.content[0].text)
+                    self.assertFalse((self.project / 'src/example.txt').exists())
+                    self.assertEqual((self.project / 'src/moved/sub/renamed.txt').read_text(encoding='utf-8'), 'original')
+
+                    # 目标已存在时默认拒绝覆盖，overwrite=True 时允许覆盖
+                    clash = await mcp.call_tool('move_file', {
+                        'source': 'src/moved/sub/renamed.txt', 'destination': 'src/existing.txt',
+                    })
+                    self.assertTrue(clash.isError)
+                    self.assertIn('overwrite=True', clash.content[0].text)
+                    replaced = await mcp.call_tool('move_file', {
+                        'source': 'src/moved/sub/renamed.txt', 'destination': 'src/existing.txt', 'overwrite': True,
+                    })
+                    self.assertFalse(replaced.isError, replaced.content[0].text)
+                    self.assertEqual((self.project / 'src/existing.txt').read_text(encoding='utf-8'), 'original')
+
+                    # 拒绝越权目标、目录、硬链接与联接，且越权时不创建目录
+                    for src, dst in [
+                        ('src/existing.txt', 'out-of-scope/newdir/file.txt'),
+                        ('src/blocked.txt', 'src/escape.txt'),
+                        ('src', 'src-renamed'),
+                        ('linked.txt', 'src/from-link.txt'),
+                        ('outside/outside.txt', 'src/from-junction.txt'),
+                        ('src/existing.txt', 'outside/new.txt'),
+                    ]:
+                        err = await mcp.call_tool('move_file', {'source': src, 'destination': dst})
+                        self.assertTrue(err.isError, f'{src} -> {dst}')
+                    self.assertFalse((self.project / 'out-of-scope').exists())
+
+                    # delete_file 受 ask=['Delete'] 保护
+                    with patch('sys.stdin.isatty', return_value=False):
+                        need_ok = await mcp.call_tool('delete_file', {'path': 'src/existing.txt'})
+                    self.assertTrue(need_ok.isError)
+                    self.assertIn('approval', need_ok.content[0].text.lower())
+                    self.assertTrue((self.project / 'src/existing.txt').exists())
+
+                    with patch('sys.stdin.isatty', return_value=True), patch('builtins.input', return_value='y'):
+                        deleted = await mcp.call_tool('delete_file', {'path': 'src/existing.txt'})
+                    self.assertFalse(deleted.isError, deleted.content[0].text)
+                    self.assertFalse((self.project / 'src/existing.txt').exists())
+
+                    # delete_file 拒绝目录、受保护文件、硬链接与目录联接
+                    for bad in ('src', 'src/blocked.txt', '.env', 'linked.txt', 'outside/outside.txt'):
+                        with patch('sys.stdin.isatty', return_value=True), patch('builtins.input', return_value='y'):
+                            err = await mcp.call_tool('delete_file', {'path': bad})
+                        self.assertTrue(err.isError, bad)
+                    self.assertTrue((self.project / 'src/blocked.txt').exists())
+                    self.assertTrue((self.outside / 'outside.txt').exists())

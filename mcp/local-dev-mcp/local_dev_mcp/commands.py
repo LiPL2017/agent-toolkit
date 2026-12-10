@@ -68,13 +68,6 @@ async def run_command(executable: Path, args: list[str], cwd: Path, *,
     return text_result(output if output or empty_output else 'Completed successfully.')
 
 
-def git_diff_args(path: str, staged: bool) -> list[str]:
-    args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=all']
-    if staged:
-        args.append('--cached')
-    return [*args, '--', path]
-
-
 async def run_git_readonly(executable: Path, args: list[str], cwd: Path, *, empty_output: bool = False) -> CallToolResult:
     if not (cwd / '.git').exists():
         return text_result('Select a Git repository root as the workspace.', error=True)

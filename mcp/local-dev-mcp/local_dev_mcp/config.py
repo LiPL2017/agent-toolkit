@@ -8,16 +8,8 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, PrivateAttr, Secr
 from .permissions import PermissionConfig, Permissions
 
 
-TaskName = Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_-]{0,49}$')]
 ClientId = Annotated[str, StringConstraints(pattern=r'^[a-zA-Z0-9._~-]{1,128}$')]
-ToolName = Literal['find_files', 'read_file', 'write_file', 'git_diff', 'run_task', 'bash']
-
-
-class Task(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    executable: Path
-    args: list[str] = Field(default_factory=list)
+ToolName = Literal['find_files', 'search_text', 'read_file', 'edit_file', 'write_file', 'move_file', 'delete_file', 'bash']
 
 
 class Config(BaseModel):
@@ -29,11 +21,11 @@ class Config(BaseModel):
     root: Path = Field(alias='workspace')
     port: int = Field(default=8765, strict=True, ge=1, le=65535)
     allowed_tools: set[ToolName] = Field(
-        default_factory=lambda: {'find_files', 'read_file', 'write_file'}, alias='allowedTools',
+        default_factory=lambda: {'find_files', 'search_text', 'read_file', 'edit_file', 'write_file', 'move_file', 'delete_file'},
+        alias='allowedTools',
     )
     permissions: PermissionConfig | None = None
     git_executable: Path | None = Field(default=None, alias='gitExecutable')
-    tasks: dict[TaskName, Task] = Field(default_factory=dict)
     _oauth_database: Path = PrivateAttr()
 
     @field_validator('public_url')
@@ -101,9 +93,6 @@ def load_config(config_file: Path, *, workspace: Path | None = None) -> Config:
 
     config.root = root
     permissions = config.tool_permissions()
-    if config.git_executable is not None and (permissions.discoverable('git_diff') or permissions.discoverable('bash')):
+    if config.git_executable is not None and permissions.discoverable('bash'):
         config.git_executable = trusted_executable(config.git_executable)
-    if permissions.discoverable('run_task'):
-        for task in config.tasks.values():
-            task.executable = trusted_executable(task.executable)
     return config

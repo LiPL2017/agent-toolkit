@@ -6,12 +6,11 @@
   "port": 8765,
   "permissions": {
     "allow": [
-      "Read", "Edit", "Write", "Bash(pwd)", "Bash(ls:*)", "Bash(cat:*)", "Bash(find:*)",
-      "Bash(grep:*)", "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
-      "Bash(git branch --show-current)"
+      "Read", "Edit", "Write",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git branch --show-current)",
+      "Bash(pytest:*)", "Bash(python -m unittest *)"
     ],
     "deny": ["Bash(git:push)", "Bash(rm:*)", "Bash(Remove-Item:*)", "Bash(Clear-Content:*)"],
-    "ask": []
-  },
-  "tasks": {}
+    "ask": ["Delete"]
+  }
 }

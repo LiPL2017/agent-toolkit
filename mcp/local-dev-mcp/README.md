@@ -23,8 +23,7 @@ Copy-Item config.example.json config.local.json
 | `workspace` | 要管理的现有项目目录的绝对路径，与 MCP 服务和配置文件分开。也可以在启动时直接传入项目路径 |
 | `port` | 本机端口，默认 `8765` |
 | `permissions` | 工具规则，包含 `allow`、`deny` 和 `ask`。旧配置可继续使用 `allowedTools` |
-| `gitExecutable` | 可选，`git.exe` 的绝对路径，用 `(Get-Command git.exe).Source` 查看 |
-| `tasks` | 可选，本机允许执行的任务名称、`.exe` 绝对路径和固定参数 |
+| `gitExecutable` | 可选，`git.exe` 的绝对路径，用 `(Get-Command git.exe).Source` 查看；不填时自动从 `PATH` 查找 |
 
 用 Python 生成一次随机密钥并保存在本机配置中。
 
@@ -34,18 +33,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 首次安装依赖时运行 `uv sync --locked --python 3.11`。填好配置后，在资源管理器中双击 `start-mcp.bat` 启动。控制台会显示填入 Gemini 的 MCP URL、Client ID 和 Client Secret。也可以在项目目录直接运行 Python。
 
-例如，给 Windows 上的 Python 项目配置测试任务时，可以填写下列 `tasks`。把 `executable` 改为该项目使用的 Python 解释器路径，并将解释器安装在工作区外。
-
-```json
-{
-  "test": {
-    "executable": "D:/Programs/Python/python.exe",
-    "args": ["-m", "unittest", "discover", "-s", "tests"]
-  }
-}
-```
-
-要开放预设任务，在 `permissions.allow` 中使用 `run_task` 或命令规则，例如 `Bash(python -m unittest *)`。任务以启动 MCP 服务的 Windows 账号权限运行，工作目录为 `workspace`。命令规则检查任务入口，任务里的脚本按该 Windows 账号的权限运行。
+要允许 `bash` 执行测试、构建或脚本，在 `permissions.allow`（或 `ask`）中添加对应的 `Bash(...)` 规则，例如 `Bash(pytest:*)`、`Bash(python -m unittest *)`、`Bash(go test *)`。命令以启动 MCP 服务的 Windows 账号权限在 `workspace` 目录中运行（`shell=False`），单次限时 45 秒。
 
 ```powershell
 .\.venv\Scripts\python.exe -m local_dev_mcp
@@ -77,13 +65,15 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 | 工具 | 操作 |
 | --- | --- |
 | `find_files` | 按相对路径中的文本查找文件 |
-| `read_file` | 读取不超过 128 KiB 的 UTF-8 文件 |
-| `write_file` | 在现有目录内创建或完整替换不超过 128 KiB 的 UTF-8 文件 |
-| `bash` | 输入一条受 `Bash(...)` 规则控制的工作区查询命令 |
-| `git_diff` | 查看单个文件暂存或未暂存的 Git diff。需要允许该工具并配置 Git |
-| `run_task` | 按名称运行本机预设任务。需要允许该任务并添加任务配置，单次限时 45 秒 |
+| `search_text` | 按字面文本或正则表达式在工作区文件/目录中搜索匹配行（支持 `glob`、`case_sensitive`、`max_results`） |
+| `read_file` | 读取 UTF-8 文本文件（全文上限 128 KiB，或传 `start_line`/`end_line` 分段读取）或图片（`.png`/`.jpg`/`.jpeg`/`.webp`/`.gif`，原图上限 20 MiB，超过 1 MiB 自动缩放至长边 ≤ 2048px 并转 WebP 压缩） |
+| `edit_file` | 精确替换现有 UTF-8 文件中的局部文本片段（支持 `replace_all` 与 CRLF 兼容） |
+| `write_file` | 创建（自动补建缺失父目录）或完整替换不超过 128 KiB 的 UTF-8 文件 |
+| `move_file` | 在工作区内移动或重命名单个普通文件（自动补建目标父目录，默认不覆盖已有文件） |
+| `delete_file` | 删除工作区内的单个普通文件（拒绝目录、链接及受保护路径，示例配置默认需本机终端确认） |
+| `bash` | 在工作区执行一条受 `Bash(...)` 规则控制的命令（测试、构建、脚本、Git 等），`shell=False`，单次限时 45 秒 |
 
-文件工具使用工作区相对路径，并拒绝目录联接、符号链接、硬链接，以及 `.git`、`.env` 一类的路径。`run_task` 通过配置指定程序和参数，调用方只能选择任务名称。
+文件工具使用工作区相对路径，并拒绝目录联接、符号链接、硬链接，以及 `.git`、`.env` 一类的路径。`bash` 只允许从 `PATH`（或 `gitExecutable`）解析工作区外的可执行文件，并拒绝管道、重定向和串联操作。
 
 ## 工具权限
 
@@ -99,25 +89,22 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 }
 ```
 
-`Read` 对应查找和读文件，`Edit` 与 `Write` 对应写文件。`Read` 的拒绝和确认规则也保护同一路径的写入与 Git diff。`./` 从工作区根目录起算，`*` 匹配单层，`**` 可以跨目录。`Bash(...)` 匹配 `bash`、`git_diff` 和预设任务使用的命令。`CronCreate`、`ScheduleWakeup` 等规则可留在配置里。工具是否存在取决于服务注册的功能。
+`Read` 对应查找、搜索和读文件（`Grep` 也可单独匹配 `search_text`，`Glob` 可单独匹配 `find_files`），`Edit` 与 `Write` 对应局部编辑、写文件和移动文件，`Delete` 可单独控制 `delete_file`（如放在 `ask` 中要求本机终端确认，或放在 `deny` 中禁止删除）。`Read` 的拒绝和确认规则也保护同一路径的搜索、编辑、写入、移动、删除与 Git diff。`./` 从工作区根目录起算，`*` 匹配单层，`**` 可以跨目录。`Bash(...)` 匹配 `bash` 执行的命令。`CronCreate`、`ScheduleWakeup` 等规则可留在配置里。工具是否存在取决于服务注册的功能。
 
 ### Bash 命令
 
-Gemini 可以通过 `bash` 的 `command` 参数传入一条命令。路径以工作区为基准，支持带空格的引号路径。文件读取和查找还会检查相应的 `Read` 规则。命令、参数均由服务端校验，管道、重定向和串联操作会被拒绝。
+Gemini 可以通过 `bash` 的 `command` 参数在工作区目录执行单条命令（如跑测试、构建、脚本或 Git 查询）。命令由服务端解析并通过 `shell=False` 直接启动，管道、重定向、串联操作以及位于工作区内的可执行文件均会被拒绝；未命中 `permissions.allow` 的命令会被拦截或进入 `ask` 本机终端确认。
 
 ```sh
-pwd
-ls -a src
-cat 'src/example.txt'
-find . -type f -name '*.py'
-grep -nF 'TODO' src/example.txt
+pytest tests/test_app.py -k smoke
+python -m unittest discover -s tests
 git status --short
 git diff --staged -- src/example.txt
 git log --oneline -n 10
 git branch --show-current
 ```
 
-`grep` 支持字面文本搜索和 `-i`、`-n`、`-r`。Git 查询要求 `gitExecutable` 指向本机 Git，且工作区是 Git 仓库根目录。`git diff` 接收单个文件。测试和构建可用已授权的 `run_task` 执行本机预设任务。
+只读 Git 子命令（`status`、`diff`、`log`、`show`、`branch`）会自动禁用 `.gitattributes` 过滤器并在工作区为 Git 根目录时执行。
 
 ## 本地验证
 

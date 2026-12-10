@@ -15,10 +15,12 @@ Effect = Literal['deny', 'ask', 'allow']
 RULE = re.compile(r'([a-zA-Z0-9_*]+)(?:\((.+)\))?')
 TOOL_ALIASES = {
     'find_files': ('Read', 'Glob'),
+    'search_text': ('Read', 'Grep'),
     'read_file': ('Read',),
+    'edit_file': ('Edit', 'Write'),
     'write_file': ('Write', 'Edit'),
-    'git_diff': ('Bash',),
-    'run_task': ('Bash',),
+    'move_file': ('Edit', 'Write'),
+    'delete_file': ('Delete', 'Write'),
     'bash': ('Bash',),
 }
 GIT_GLOBAL_OPTIONS = {'-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source'}
@@ -31,7 +33,10 @@ class PermissionDenied(ValueError):
 
 
 def command_arguments(executable: Path, args: list[str]) -> tuple[str, ...]:
-    return (executable.name.casefold().removesuffix('.exe'), *args)
+    name = executable.name.casefold()
+    for suffix in ('.exe', '.cmd', '.bat'):
+        name = name.removesuffix(suffix)
+    return (name, *args)
 
 
 def git_subcommand(args: tuple[str, ...]) -> tuple[str, ...]:
@@ -75,7 +80,7 @@ def command_matches(pattern: str, args: tuple[str, ...]) -> bool:
 
 def tool_aliases(tool: str, effect: Effect) -> tuple[str, ...]:
     aliases = (tool, *TOOL_ALIASES[tool])
-    if effect != 'allow' and tool in ('find_files', 'write_file', 'git_diff'):
+    if effect != 'allow' and tool in ('find_files', 'search_text', 'write_file', 'edit_file', 'move_file', 'delete_file'):
         return (*aliases, 'read_file', 'Read')
     return aliases
 
