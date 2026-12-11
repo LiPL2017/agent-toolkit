@@ -22,7 +22,7 @@ from .bash import run_bash
 from .commands import text_result
 from .config import Config
 from .oauth import SCOPE, StaticOAuth
-from .request_log import MAX_MCP_BODY_BYTES, RequestLog
+from .request_log import MAX_MCP_BODY_BYTES, RequestLog, record_block_reason
 from .workspace import IMAGE_MIME_TYPES, MAX_FILE_BYTES, Workspace, file_action
 
 
@@ -49,7 +49,15 @@ class RequestBoundary:
             await send(message)
 
         headers = Headers(scope=scope)
-        if headers.get('Host') not in (self.host, self.local_host) or headers.get('Origin') not in (None, self.origin):
+        bad_host = headers.get('Host') not in (self.host, self.local_host)
+        bad_origin = headers.get('Origin') not in (None, self.origin)
+        if bad_host or bad_origin:
+            if bad_host and bad_origin:
+                record_block_reason('invalid_host_and_origin')
+            elif bad_host:
+                record_block_reason('invalid_host')
+            else:
+                record_block_reason('invalid_origin')
             await Response(status_code=403)(scope, receive, no_store)
             return
         await self.app(scope, receive, no_store)
@@ -170,5 +178,5 @@ def create_app(config: Config) -> Starlette:
         method_not_allowed, [SCOPE], build_resource_metadata_url(auth.resource_server_url),
     ), methods=['GET', 'DELETE']))
     app.add_middleware(RequestBoundary, config=config)
-    app.add_middleware(RequestLog)
+    app.add_middleware(RequestLog, audit_log=config.audit_log)
     return app

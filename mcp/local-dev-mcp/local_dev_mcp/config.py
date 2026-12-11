@@ -26,6 +26,7 @@ class Config(BaseModel):
     )
     permissions: PermissionConfig | None = None
     git_executable: Path | None = Field(default=None, alias='gitExecutable')
+    audit_log: Path | None = Field(default=None, alias='auditLog')
     _oauth_database: Path = PrivateAttr()
 
     @field_validator('public_url')
@@ -80,6 +81,12 @@ def load_config(config_file: Path, *, workspace: Path | None = None) -> Config:
     if database.is_relative_to(root):
         raise ValueError('Place the OAuth token database outside the editable workspace.')
     config._oauth_database = database
+    if config.audit_log is not None:
+        audit_path = config.audit_log if config.audit_log.is_absolute() else (source.parent / config.audit_log)
+        audit_path = audit_path.resolve()
+        if audit_path.is_relative_to(root):
+            raise ValueError('Place the audit log outside the editable workspace.')
+        config.audit_log = audit_path
 
     def trusted_executable(path: Path) -> Path:
         if not path.is_absolute():

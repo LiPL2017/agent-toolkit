@@ -120,6 +120,25 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'oauthClientSecret'):
                 load_config(path)
 
+    def test_audit_log_must_stay_outside_workspace(self):
+        from local_dev_mcp.config import load_config
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            project = base / 'project'
+            project.mkdir()
+            config = config_data(project)
+            config['auditLog'] = 'logs/audit.jsonl'
+            path = base / 'config.json'
+            path.write_text(json.dumps(config), encoding='utf-8')
+            loaded = load_config(path)
+            self.assertEqual(loaded.audit_log, (base / 'logs/audit.jsonl').resolve())
+
+            config['auditLog'] = str(project / 'audit.jsonl')
+            path.write_text(json.dumps(config), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'audit log outside the editable workspace'):
+                load_config(path)
+
 
 class ServerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -208,16 +227,146 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                                              (read, 'POST', '/mcp', 200)):
             self.assertEqual((entry['method'], entry['route'], entry['status']), (method, route, status))
             self.assertGreaterEqual(entry['duration_ms'], 0)
+            self.assertIn('ts', entry)
         for entry in (authorize, token):
-            self.assertEqual(set(entry), {'method', 'route', 'status', 'duration_ms'})
+            self.assertEqual(set(entry) - {'source'}, {'ts', 'method', 'route', 'status', 'duration_ms'})
         self.assertEqual((read['mcp_method'], read['tool'], read['id']), ('tools/call', 'read_file', 1))
+        self.assertEqual(read['args'], {'path': 'src/example.txt'})
+        self.assertEqual(read['permission'], 'allow')
+        self.assertFalse(read['is_error'])
+        self.assertGreater(read['response_bytes'], 0)
         self.assertEqual(read['result']['content'][0]['text'], 'original')
         self.assertTrue(large['response_truncated'])
+        self.assertGreater(large['response_bytes'], 4096)
         self.assertNotIn('end of large result', large['response_preview'])
+        self.assertTrue(failed['is_error'])
         self.assertTrue(failed['result']['isError'])
         output = '\n'.join(logs.output)
         for secret in (CLIENT_SECRET, tokens['access_token'], tokens['refresh_token']):
             self.assertNotIn(secret, output)
+
+    async def test_request_log_covers_audit_file_bash_start_block_reason_and_sanitization(self):
+        from local_dev_mcp.config import load_config
+        from local_dev_mcp.server import create_app
+
+        # 构造一个最小合法 1x1 PNG 图片
+        png_bytes = base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII='
+        )
+        (self.project / 'src/pixel.png').write_bytes(png_bytes)
+
+        base = self.config.oauth_database.parent
+        audit_path = base / 'audit' / 'requests.jsonl'
+        config = config_data(self.project)
+        config.update(
+            gitExecutable=str(self.config.git_executable),
+            auditLog=str(audit_path),
+            permissions={
+                'allow': ['Read', 'Write', 'Bash(git:status)'],
+                'deny': [],
+                'ask': ['Delete'],
+            },
+        )
+        config_path = base / 'audit-config.json'
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        app = create_app(load_config(config_path))
+
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=f'http://127.0.0.1:{PORT}'
+        ) as client:
+            with self.assertLogs('uvicorn.error', level='INFO') as logs:
+                tokens = await self.token(client)
+                headers = {
+                    'Authorization': f'Bearer {tokens["access_token"]}',
+                    'Accept': 'application/json, text/event-stream',
+                    'CF-Connecting-IP': '203.0.113.10',
+                    'CF-Ray': 'abc123-NRT',
+                }
+                # 1. tools/list 应精简为工具名列表
+                resp = await client.post('/mcp', headers=headers, json={
+                    'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list',
+                })
+                self.assertEqual(resp.status_code, 200)
+                # 2. write_file 入参摘要只记录字节数，不记录敏感正文
+                secret_body = 'TOP_SECRET_FILE_BODY_NOT_IN_LOG'
+                resp = await client.post('/mcp', headers=headers, json={
+                    'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                    'params': {'name': 'write_file', 'arguments': {'path': 'src/new.txt', 'content': secret_body}},
+                })
+                self.assertEqual(resp.status_code, 200)
+                # 3. read_file 图片应脱敏 base64
+                resp = await client.post('/mcp', headers=headers, json={
+                    'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                    'params': {'name': 'read_file', 'arguments': {'path': 'src/pixel.png'}},
+                })
+                self.assertEqual(resp.status_code, 200)
+                # 4. bash 应记录 RequestStart 和 command
+                resp = await client.post('/mcp', headers=headers, json={
+                    'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
+                    'params': {'name': 'bash', 'arguments': {'command': 'git status --short'}},
+                })
+                self.assertEqual(resp.status_code, 200)
+                # 5. delete_file 触发 ask（非 TTY 被拒绝 -> ask:denied）
+                resp = await client.post('/mcp', headers=headers, json={
+                    'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call',
+                    'params': {'name': 'delete_file', 'arguments': {'path': 'src/new.txt'}},
+                })
+                self.assertEqual(resp.status_code, 200)
+                # 6. 非法 Origin 触发 403 并记录 block_reason
+                resp = await client.post('/mcp', headers=headers | {'Origin': 'https://evil.example'})
+                self.assertEqual(resp.status_code, 403)
+
+        starts = [
+            json.loads(msg.removeprefix('RequestStart '))
+            for record in logs.records
+            if (msg := record.getMessage()).startswith('RequestStart ')
+        ]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(starts[0]['tool'], 'bash')
+        self.assertEqual(starts[0]['args'], {'command': 'git status --short'})
+
+        entries = [
+            json.loads(msg.removeprefix('Request '))
+            for record in logs.records
+            if (msg := record.getMessage()).startswith('Request ')
+        ]
+        by_id = {e['id']: e for e in entries if 'id' in e}
+
+        # tools/list 精简
+        self.assertIsInstance(by_id[1]['result']['tools'], list)
+        self.assertIn('read_file', by_id[1]['result']['tools'])
+        self.assertEqual(by_id[1]['source']['cf_ip'], '203.0.113.10')
+        self.assertEqual(by_id[1]['source']['cf_ray'], 'abc123-NRT')
+
+        # write_file 入参摘要
+        self.assertEqual(by_id[2]['args'], {'path': 'src/new.txt', 'content_bytes': len(secret_body)})
+        self.assertEqual(by_id[2]['permission'], 'allow')
+        self.assertNotIn(secret_body, json.dumps(by_id[2]))
+
+        # 图片 base64 脱敏
+        image_item = by_id[3]['result']['content'][0]
+        self.assertTrue(image_item['data'].startswith('<image/png,'))
+
+        # bash 记录
+        self.assertEqual(by_id[4]['args'], {'command': 'git status --short'})
+        self.assertEqual(by_id[4]['permission'], 'allow')
+        self.assertFalse(by_id[4]['is_error'])
+
+        # ask:denied 记录
+        self.assertEqual(by_id[5]['args'], {'path': 'src/new.txt'})
+        self.assertEqual(by_id[5]['permission'], 'ask:denied')
+        self.assertTrue(by_id[5]['is_error'])
+
+        # 403 block_reason
+        blocked = [e for e in entries if e['status'] == 403][0]
+        self.assertEqual(blocked['block_reason'], 'invalid_origin')
+
+        # JSONL 审计文件落盘且无密钥泄露
+        audit_lines = audit_path.read_text(encoding='utf-8').splitlines()
+        self.assertEqual(len(audit_lines), len(entries))
+        audit_text = audit_path.read_text(encoding='utf-8')
+        for secret in (CLIENT_SECRET, tokens['access_token'], tokens['refresh_token'], secret_body):
+            self.assertNotIn(secret, audit_text)
 
     async def test_oauth_discovery_and_request_boundaries(self):
         async with self.app.router.lifespan_context(self.app), self.http_client() as client:

@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .request_log import record_permission
+
 
 Effect = Literal['deny', 'ask', 'allow']
 RULE = re.compile(r'([a-zA-Z0-9_*]+)(?:\((.+)\))?')
@@ -154,6 +156,7 @@ class Permissions:
     def require(self, tool: str, *, path: str | None = None, command: tuple[str, ...] | None = None) -> Rule | None:
         decision, rule = self._match(tool, path, command)
         if decision == 'allow':
+            record_permission('allow')
             return None
         if decision == 'ask':
             if sys.stdin is not None and sys.stdin.isatty():
@@ -163,6 +166,9 @@ class Permissions:
                     except EOFError:
                         answer = ''
                     if answer.strip().casefold() == 'y':
+                        record_permission('ask:approved')
                         return rule
+            record_permission('ask:denied')
             raise PermissionDenied(f'{tool} requires approval in the local console.')
+        record_permission('deny')
         raise PermissionDenied(f'Permission denied for {tool}.')

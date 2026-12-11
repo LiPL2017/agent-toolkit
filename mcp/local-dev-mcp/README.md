@@ -24,6 +24,7 @@ Copy-Item config.example.json config.local.json
 | `port` | 本机端口，默认 `8765` |
 | `permissions` | 工具规则，包含 `allow`、`deny` 和 `ask`。旧配置可继续使用 `allowedTools` |
 | `gitExecutable` | 可选，`git.exe` 的绝对路径，用 `(Get-Command git.exe).Source` 查看；不填时自动从 `PATH` 查找 |
+| `auditLog` | 可选，审计日志文件路径（JSONL 格式，相对路径相对于配置文件目录解析，且必须在工作区外） |
 
 用 Python 生成一次随机密钥并保存在本机配置中。
 
@@ -49,7 +50,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 .\.venv\Scripts\python.exe -m local_dev_mcp "D:\MyCode\golang"
 ```
 
-启动窗口逐条记录 HTTP 方法、路由、状态码和耗时（毫秒）。`/mcp` 还会记录 MCP 方法、请求 ID、工具名及结果或错误。响应体超过 4 KiB 时只显示前 4 KiB。OAuth 请求只记录 HTTP 概要。
+启动窗口逐条记录时间戳、HTTP 方法、路由、状态码、耗时（毫秒）、来源头摘要（`CF-Connecting-IP`、`CF-Ray`、`User-Agent`）、403 边界拦截原因以及权限决策（`allow` / `deny` / `ask:approved` / `ask:denied`）。`/mcp` 还会记录 MCP 方法、请求 ID、工具名、轻量入参摘要（不记录文件内容全文）、`is_error`、响应字节数及降噪后的结果或错误（精简 `tools/list`、脱敏图片 base64，响应体超过 4 KiB 时截断预览）。`bash` 调用开始时会先输出一条 `RequestStart` 日志。OAuth 请求只记录 HTTP 概要，不记录任何令牌或密钥。配置 `auditLog` 后会同步以 JSONL 格式追加写入本地审计日志文件。
 
 ## Cloudflare 和 Gemini
 

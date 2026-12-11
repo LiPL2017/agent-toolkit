@@ -30,13 +30,15 @@ def main() -> None:
         parser.exit(1, f'MCP startup failed: {error}\n')
     logging.getLogger('mcp.server.streamable_http').setLevel(logging.WARNING)
     logging.getLogger('mcp.server.lowlevel.server').setLevel(logging.WARNING)
-    print(
-        f'MCP URL: {config.public_url}\n'
-        f'Client ID: {config.oauth_client_id}\n'
-        f'Client Secret: {config.oauth_client_secret.get_secret_value()}\n'
+    lines = [
+        f'MCP URL: {config.public_url}',
+        f'Client ID: {config.oauth_client_id}',
+        f'Client Secret: {config.oauth_client_secret.get_secret_value()}',
         f'Workspace: {config.root}',
-        flush=True,
-    )
+    ]
+    if config.audit_log is not None:
+        lines.append(f'Audit Log: {config.audit_log}')
+    print('\n'.join(lines), flush=True)
     uvicorn.run(app, host='127.0.0.1', port=config.port, http='httptools',
                 proxy_headers=False, access_log=False, workers=1)
 
