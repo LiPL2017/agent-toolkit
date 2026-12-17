@@ -1,0 +1,12 @@
+{
+  "resolution": "1280x720",
+  "fps": 24,
+  "frame_start": 1,
+  "frames": 120,
+  "samples": 16,
+  "gpu": "l4",
+  "blender_version": "4.2.3",
+  "export_depth": true,
+  "grid_layout": "1x3",
+  "grid_tile_width": 640
+}

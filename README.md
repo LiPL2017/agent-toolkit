@@ -9,6 +9,7 @@ Designed for **Antigravity**, **Codex**, **Gemini CLI**, **Claude Code**, and ot
 | Module | Purpose |
 | --- | --- |
 | [`colab-media-pipeline`](./skills/colab-media-pipeline/SKILL.md) | Generate images and video on Google Colab GPUs via `google-colab-cli`. |
+| [`colab-blender-previs`](./skills/colab-blender-previs/SKILL.md) | Build 3D Blender (`bpy`) greybox previs scenes on Google Colab GPUs and export animatics, preview grids, and depth passes. |
 | [`codex`](./skills/codex/SKILL.md) | Use Codex CLI for peer review and delegated implementation. |
 | [`local-dev-mcp`](./mcp/local-dev-mcp/README.md) | Give Gemini Web access to a selected Windows development workspace through Cloudflare Tunnel and OAuth 2.0. |
 
