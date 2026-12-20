@@ -242,8 +242,7 @@ def run_cmd(
             si.wShowWindow = 0  # SW_HIDE
             run_kwargs["startupinfo"] = si
             run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        if cmd_timeout is not None:
-            run_kwargs["timeout"] = cmd_timeout
+        run_kwargs["timeout"] = cmd_timeout if cmd_timeout is not None else 120
         try:
             res = subprocess.run(
                 cmd,

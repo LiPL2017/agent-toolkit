@@ -774,6 +774,18 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     with Image.open(io.BytesIO(decoded)) as out_img:
                         self.assertLessEqual(max(out_img.size), 2048)
 
+                    # image_as_text=True 返回压缩后的 WebP data_uri 文本，兼容不支持 ImageContent 的客户端
+                    as_text = await mcp.call_tool('read_file', {'path': 'src/big2k.png', 'image_as_text': True})
+                    self.assertFalse(as_text.isError, str(as_text.content))
+                    self.assertEqual(as_text.content[0].type, 'text')
+                    text_payload = json.loads(as_text.content[0].text)
+                    self.assertEqual(text_payload['mime'], 'image/webp')
+                    self.assertTrue(text_payload['data_uri'].startswith('data:image/webp;base64,'))
+                    text_img_bytes = base64.b64decode(text_payload['data_uri'].split(',', 1)[1])
+                    self.assertLessEqual(len(text_img_bytes), 96 * 1024)
+                    with Image.open(io.BytesIO(text_img_bytes)) as text_img:
+                        self.assertLessEqual(max(text_img.size), 1024)
+
     async def test_move_file_and_delete_file(self):
         from local_dev_mcp.permissions import PermissionConfig
         from local_dev_mcp.server import create_app

@@ -27,6 +27,7 @@ class Config(BaseModel):
     permissions: PermissionConfig | None = None
     git_executable: Path | None = Field(default=None, alias='gitExecutable')
     audit_log: Path | None = Field(default=None, alias='auditLog')
+    image_text_fallback: bool = Field(default=False, alias='imageTextFallback')
     _oauth_database: Path = PrivateAttr()
 
     @field_validator('public_url')

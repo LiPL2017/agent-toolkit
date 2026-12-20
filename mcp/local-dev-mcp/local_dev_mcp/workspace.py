@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 import re
 import stat
@@ -19,6 +20,8 @@ MAX_IMAGE_BYTES = 1024 * 1024
 MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_COMPRESSED_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 2048
+MAX_TEXT_IMAGE_BYTES = 96 * 1024
+TEXT_IMAGE_STEPS = ((1024, 78), (1024, 64), (768, 68), (768, 52), (512, 56), (512, 42))
 MAX_EDIT_FILE_BYTES = 1024 * 1024
 IMAGE_MIME_TYPES = {
     '.png': 'image/png',
@@ -221,6 +224,59 @@ class Workspace:
             if len(raw) > MAX_COMPRESSED_IMAGE_BYTES:
                 raise WorkspaceError('Compressed image exceeds the 4 MiB limit.')
         return base64.b64encode(raw).decode('ascii'), mime
+
+    def read_image_text(self, name: str, *, start_line: int | None = None, end_line: int | None = None) -> str:
+        """读取图片并压缩为适合 TextContent 透传的 WebP data URI JSON（体积 <= 96 KiB）。"""
+        path, _ = self._resolve(name, 'read_file')
+        self.permissions.require('read_file', path=path.relative_to(self.root).as_posix())
+        if start_line is not None or end_line is not None:
+            raise WorkspaceError('Line ranges are not supported for image files.')
+        mime = IMAGE_MIME_TYPES.get(path.suffix.casefold())
+        if mime is None:
+            raise WorkspaceError('Unsupported image format.')
+        with path.open('rb') as stream:
+            raw = stream.read(MAX_RAW_IMAGE_BYTES + 1)
+        if len(raw) > MAX_RAW_IMAGE_BYTES:
+            raise WorkspaceError('Image exceeds the 20 MiB raw file limit.')
+
+        width: int | None = None
+        height: int | None = None
+        out_bytes: bytes | None = None
+        out_mime = mime
+        try:
+            with Image.open(io.BytesIO(raw)) as src_img:
+                src_img = ImageOps.exif_transpose(src_img)
+                for max_dim, quality in TEXT_IMAGE_STEPS:
+                    resized = src_img.copy()
+                    resized.thumbnail((max_dim, max_dim))
+                    buf = io.BytesIO()
+                    resized.save(buf, format='WEBP', quality=quality)
+                    candidate = buf.getvalue()
+                    width, height = resized.size
+                    out_bytes = candidate
+                    out_mime = 'image/webp'
+                    if len(candidate) <= MAX_TEXT_IMAGE_BYTES:
+                        break
+        except (UnidentifiedImageError, OSError) as error:
+            if len(raw) <= MAX_TEXT_IMAGE_BYTES:
+                out_bytes = raw
+            else:
+                raise WorkspaceError('Image could not be decoded.') from error
+
+        if out_bytes is None or len(out_bytes) > MAX_TEXT_IMAGE_BYTES:
+            raise WorkspaceError('Compressed image exceeds the text fallback size limit.')
+
+        encoded = base64.b64encode(out_bytes).decode('ascii')
+        payload: dict[str, object] = {
+            'path': path.relative_to(self.root).as_posix(),
+            'mime': out_mime,
+            'bytes': len(out_bytes),
+            'data_uri': f'data:{out_mime};base64,{encoded}',
+        }
+        if width is not None and height is not None:
+            payload['width'] = width
+            payload['height'] = height
+        return json.dumps(payload, ensure_ascii=False)
 
     def read(self, name: str, *, start_line: int | None = None, end_line: int | None = None) -> str:
         path, _ = self._resolve(name, 'read_file')

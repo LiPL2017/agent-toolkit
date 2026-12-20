@@ -10,7 +10,7 @@ from mcp.server.auth.routes import build_metadata, build_resource_metadata_url, 
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, ImageContent, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field, StringConstraints
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
@@ -108,11 +108,23 @@ def create_app(config: Config) -> Starlette:
         path: FilePath,
         start_line: Annotated[int, Field(ge=1)] | None = None,
         end_line: Annotated[int, Field(ge=1)] | None = None,
+        image_as_text: bool = False,
     ) -> CallToolResult:
-        """Read a UTF-8 text file (full up to 128 KiB, or numbered start_line/end_line slice) or an image (.png/.jpg/.jpeg/.webp/.gif; files >1 MiB are auto-resized and WebP-compressed)."""
+        """Read a UTF-8 text file (full up to 128 KiB, or numbered start_line/end_line slice) or an image (.png/.jpg/.jpeg/.webp/.gif; files >1 MiB are auto-resized and WebP-compressed). Set image_as_text=True to return a compressed WebP data URI inside TextContent for clients that drop ImageContent."""
         if Path(path).suffix.casefold() in IMAGE_MIME_TYPES:
+            if image_as_text:
+                payload = await file_action(
+                    partial(workspace.read_image_text, path, start_line=start_line, end_line=end_line)
+                )
+                return text_result(payload)
             data, mime = await file_action(partial(workspace.read_image, path, start_line=start_line, end_line=end_line))
-            return CallToolResult(content=[ImageContent(type='image', data=data, mimeType=mime)])
+            content: list[ImageContent | TextContent] = [ImageContent(type='image', data=data, mimeType=mime)]
+            if config.image_text_fallback:
+                payload = await file_action(
+                    partial(workspace.read_image_text, path, start_line=start_line, end_line=end_line)
+                )
+                content.append(TextContent(type='text', text=payload))
+            return CallToolResult(content=content)
         text = await file_action(partial(workspace.read, path, start_line=start_line, end_line=end_line))
         return text_result(text)
 

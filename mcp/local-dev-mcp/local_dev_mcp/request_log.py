@@ -18,6 +18,7 @@ START_LOG_TOOLS = {'bash'}
 PERMISSION_PRIORITY = {'allow': 1, 'ask:approved': 2, 'ask:denied': 3, 'deny': 4}
 IMAGE_TYPE_PATTERN = re.compile(r'"type"\s*:\s*"image"')
 IMAGE_DATA_PATTERN = re.compile(r'("data"\s*:\s*")([A-Za-z0-9+/=]{64,})("?)')
+DATA_URI_PATTERN = re.compile(r'(data:image/[a-zA-Z0-9.+-]+;base64,)([A-Za-z0-9+/=]{64,})')
 
 logger = logging.getLogger('uvicorn.error')
 CURRENT_LOG_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar('mcp_request_log_context', default=None)
@@ -103,6 +104,7 @@ def summarize_arguments(tool: str, arguments: object) -> dict[str, object]:
         put_str('path')
         put_int('start_line')
         put_int('end_line')
+        put_true('image_as_text')
     elif tool == 'edit_file':
         put_str('path')
         put_bytes('old_text', 'old_bytes')
@@ -160,6 +162,12 @@ def sanitize_result(mcp_method: str | None, result: object) -> object:
                 cleaned_item['data'] = f'<{mime}, {len(item["data"])} base64 chars>'
                 cleaned_content.append(cleaned_item)
                 changed = True
+            elif (isinstance(item, dict) and item.get('type') == 'text'
+                    and isinstance(item.get('text'), str) and DATA_URI_PATTERN.search(item['text'])):
+                cleaned_item = dict(item)
+                cleaned_item['text'] = DATA_URI_PATTERN.sub(r'\1<image base64 omitted>', item['text'])
+                cleaned_content.append(cleaned_item)
+                changed = True
             else:
                 cleaned_content.append(item)
         if changed:
@@ -172,7 +180,9 @@ def sanitize_result(mcp_method: str | None, result: object) -> object:
 def sanitize_preview(preview: str) -> str:
     """对截断后的响应预览脱敏图片 base64，防止日志刷屏。"""
     if IMAGE_TYPE_PATTERN.search(preview):
-        return IMAGE_DATA_PATTERN.sub(r'\1<image base64 omitted>\3', preview)
+        preview = IMAGE_DATA_PATTERN.sub(r'\1<image base64 omitted>\3', preview)
+    if 'data:image/' in preview:
+        preview = DATA_URI_PATTERN.sub(r'\1<image base64 omitted>', preview)
     return preview
 
 
