@@ -1,4 +1,4 @@
-"""纯 Python 标准库离线占位执行适配器（``mock_media``）。
+"""仅限自动化测试使用的离线占位执行适配器（``mock_media``）。
 
 仅使用 ``hashlib``、``json``、``pathlib``、``struct``、``zlib`` 与 ``datetime``，
 支持零成本生成合法 PNG（64x36 RGB）、UTF-8 Markdown 文本与其他格式占位字节，
@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .base import (
+from adapters.base import (
     AdapterError,
     BaseAdapter,
     build_item_result,

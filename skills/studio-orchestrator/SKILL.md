@@ -107,7 +107,7 @@ Follow the strict immutable batch lifecycle for every production or rework pass:
      --dry-run
    ```
 3. **Plain-language budget confirmation & authorization (paid backends):**
-   Present one concise summary to the user: unit count, backend/adapter & model, worst-case dispatch count including retries (`units × (1 + max_auto_retries)`), and estimated cost cap. Skip this prompt only for free offline adapters (`is_paid: false`, e.g., `mock_media`).
+   Present one concise summary to the user: unit count, backend/adapter & model, worst-case dispatch count including retries (`units × (1 + max_auto_retries)`), and estimated cost cap. Skip this prompt only for free local adapters (`is_paid: false`).
    Once the user explicitly approves, freeze the round quota:
    ```bash
    python <skill-dir>/scripts/studio_cli.py authorize \

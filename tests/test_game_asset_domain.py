@@ -147,22 +147,22 @@ def test_game_asset_domain_loads_with_six_active_stages_and_profiles() -> None:
     assert profiles["image_generation"] == {
         "adapter": "direct_model",
         "execution_mode": "http_api",
-        "alternatives": ["colab_media", "mock_media"],
+        "alternatives": ["colab_media"],
         "options": {"aspect_ratio": "1:1", "resolution": "1024x1024"},
     }
     assert profiles["single_image_edit"] == {
         "adapter": "direct_model",
         "execution_mode": "http_api",
-        "alternatives": ["colab_media", "mock_media"],
+        "alternatives": ["colab_media"],
         "options": {"aspect_ratio": "16:9", "resolution": "1280x720"},
     }
     assert profiles["3d_asset_pack"] == {
-        "adapter": "mock_media",
+        "adapter": None,
         "alternatives": [],
         "options": {"pack_format": "glb_pbr"},
     }
     assert profiles["asset_bundle"] == {
-        "adapter": "mock_media",
+        "adapter": None,
         "alternatives": [],
         "options": {"bundle_format": "glb"},
     }

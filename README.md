@@ -1,70 +1,43 @@
-# Agent Toolkit
+# Agent Toolkit / 你的 AI 制作工作室
 
-Reusable Agent Skills and MCP servers for software development and AI media production.
+不需要懂美术、灯光、建模、剪辑或编程。
 
-Designed for **Antigravity**, **Codex**, **Gemini CLI**, **Claude Code**, and other agents supporting the [Agent Skills](https://agentskills.io/specification) format.
+你只需要用平时说话的方式描述想做什么、发几张参考图，剩下的拆解方案、专业制作、检查和整理成品，都可以交给 AI 助手一步步完成。
 
-## Modules
+## 现在能帮你做什么
 
-| Module | Purpose |
-| --- | --- |
-| [`colab-media-pipeline`](./skills/colab-media-pipeline/SKILL.md) | Generate images and video on Google Colab GPUs via `google-colab-cli`. |
-| [`colab-blender-previs`](./skills/colab-blender-previs/SKILL.md) | Build 3D Blender (`bpy`) greybox previs scenes on Google Colab GPUs and export animatics, preview grids, and depth passes. |
-| [`codex`](./skills/codex/SKILL.md) | Use Codex CLI for peer review and delegated implementation. |
-| [`local-dev-mcp`](./mcp/local-dev-mcp/README.md) | Give Gemini Web access to a selected Windows development workspace through Cloudflare Tunnel and OAuth 2.0. |
+- **产品广告短片**：从一句想法和产品图出发，规划画面、镜头、动态、配音字幕到成片。
+- **剧情短片**：按故事梳理人物、场景、镜头节奏与情绪连贯性，推进到成片。
+- **游戏角色 / 道具概念与三视图**：先帮你定形象和三视图规范；*注：真实 3D 建模生成与引擎打包目前还在接入中。*
+- **单独用云端显卡批量出图/视频，或做 3D 镜头草稿**：如果你只想先生成一批素材或看机位草稿，也可以单独使用。
 
-## Colab Media Pipeline
+## 怎么开始（最简单的方式）
 
-### [`colab-media-pipeline`](./skills/colab-media-pipeline/SKILL.md)
-Batch image and video rendering on Google Colab GPUs (**L4 24GB** / **A100 40GB**) with:
-- **Frozen Engine + Dynamic `tasks.json`**: Locks model, aspect ratio, steps, style suffix, and VRAM strategy in fixed scripts (`render_images.py` for text-to-image, `render_image_edit.py` for single/dual-reference image editing & subject swap, `render_videos.py` for I2V) while agents only edit scene prompts.
-- **Agent-Driven Intake & Checkpoints**: Automatically checks project readiness, active sessions, and `HF_TOKEN` requirements before spending Compute Units (CU).
-- **L4 Default, A100 Burst**: Retries standard A100 (40GB, never `--high-mem`) on `503 Service Unavailable` and automatically falls back to L4.
-- **Auto Asset Upload**: Automatically detects, deduplicates, and uploads local reference images (`image`, `ref_image`, `ref_images`, `start_frame`, `end_frame`), reference videos (`video`, `ref_video`, `ref_videos`), and audio referenced in `tasks.json`.
-- **Guaranteed Cleanup & Resilience**: Auto-retries transient proxy/SSL drops, verifies non-empty remote outputs, pulls results + `.meta.json` (with exact `seed`), and always runs `colab stop -s <session>` in `finally`.
+不需要自己敲命令，也不用先研究需要装哪些专业软件。
 
-## Prerequisites
+1. 打开你正在用的 AI 助手（例如 Codex、Antigravity、Gemini CLI 或 Claude Code）。
+2. 把这个仓库地址发给它，直接说一句：
+   > “根据 `https://github.com/LiPL2017/agent-toolkit` 的说明帮我安装。”
+3. AI 助手会用大白话跟你确认几件简单的事：
+   - 装在当前文件夹，还是装到整台电脑都能用？
+   - 主要想做什么类型的内容？
+   - 你希望画面怎么生成（自动调云端 AI / 用你自己的网页工具配合）？
+   - 以后做好的作品默认存放在哪里？
+4. 确认后，AI 助手会自动帮你准备好环境、检查是否缺东西，需要你亲自登录或填密钥的地方也会一步步提醒你（**不要把账号密码或密钥直接发到聊天框里**）。
 
-1. **Install `google-colab-cli`**:
-   ```bash
-   uv tool install google-colab-cli
-   # or: pip install google-colab-cli
-   ```
-2. **Authenticate `colab` CLI** and verify access:
-   ```bash
-   colab sessions
-   ```
-3. *(Optional, for gated Hugging Face models like `FLUX.1`)* Accept the model license on Hugging Face, create a Read token, and set `HF_TOKEN` in your local environment (`run_colab.py` automatically forwards it securely with redacted logs; note that `colab` CLI cannot read Colab Web UI Secrets).
+## 平时怎么用
 
-## Installation
+装好后，像平时聊天一样告诉它就行：
 
-Copy or symlink the skill folder into your project or global agent skills directory:
+- “我想做一条 15 秒的产品广告短片，参考图我发你。”
+- “这一格画面太暗了，帮我调亮一点，其他别动。”
+- “我用网页工具做好这一段视频了，文件在这，帮我放进项目里。”
 
-### Project-scoped (recommended for team/repo sharing)
-```bash
-# Inside your media project root:
-mkdir -p .agents/skills
-cp -r path/to/agent-toolkit/skills/colab-media-pipeline .agents/skills/
-```
+AI 助手会打开一个**只在你自己电脑上打开的本地网页**，方便你随时看图、看视频、上传参考资料，以及写一句修改意见。
 
-### Global (available across all projects on your machine)
-```bash
-# Cross-runtime (Codex / Gemini CLI / Copilot CLI):
-mkdir -p ~/.agents/skills
-cp -r path/to/agent-toolkit/skills/colab-media-pipeline ~/.agents/skills/
+---
 
-# Antigravity global:
-mkdir -p ~/.gemini/config/skills
-cp -r path/to/agent-toolkit/skills/colab-media-pipeline ~/.gemini/config/skills/
-```
-
-## Quick Usage
-
-Once installed, simply prompt your agent in natural language:
-
-> "Use Colab to generate 5 rain-chase storyboard frames."
-
-The agent will automatically check whether your project has a frozen engine, confirm model/aspect-ratio/GPU choices if missing, write `tasks.json`, run `run_colab.py`, pull images and `.meta.json` into `outputs/`, and stop the Colab VM.
+> 给 AI 助手的技术说明、目录结构、交互式安装协议与环境依赖清单，请查看 [AGENTS.md](./AGENTS.md)。
 
 ## License
 

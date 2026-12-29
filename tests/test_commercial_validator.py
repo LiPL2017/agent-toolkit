@@ -99,18 +99,18 @@ def test_commercial_domain_json_declares_m2_skills_and_direct_model_default() ->
         profile = domain["default_engine_profiles"][cap]
         assert profile["adapter"] == "direct_model"
         assert profile["execution_mode"] == "http_api"
-        assert profile["alternatives"] == ["colab_media", "mock_media"]
+        assert profile["alternatives"] == ["colab_media"]
 
     video_profile = domain["default_engine_profiles"]["video_generation"]
     assert video_profile["adapter"] == "colab_media"
     assert video_profile["execution_mode"] == "subprocess"
-    assert video_profile["alternatives"] == ["mock_media"]
+    assert video_profile["alternatives"] == []
     assert video_profile["options"] == {"script_id": "render_videos", "gpu": "l4"}
 
     compose_profile = domain["default_engine_profiles"]["media_compose"]
     assert compose_profile["adapter"] == "local_ffmpeg"
     assert compose_profile["execution_mode"] == "subprocess"
-    assert compose_profile["alternatives"] == ["mock_media"]
+    assert compose_profile["alternatives"] == []
     assert compose_profile["options"] == {"target_lufs": -14.0}
 
     stages = {stage["id"]: stage for stage in domain["stages"]}
@@ -395,7 +395,7 @@ def test_init_project_default_adapter_override_and_cli_adapter_flag(tmp_path: Pa
     assert same_prof["execution_mode"] == "http_api"
     assert same_prof["api_key_env"] == "DEMO_API_KEY"
 
-    # 4. CLI init --adapter mock_media 透传验证
+    # 4. CLI init --adapter colab_media 透传验证（跨适配器切换剥离 execution_mode/api_key_env）
     cli_proj_dir = tmp_path / "cli_proj"
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -411,7 +411,7 @@ def test_init_project_default_adapter_override_and_cli_adapter_flag(tmp_path: Pa
             "--project-dir",
             str(cli_proj_dir),
             "--adapter",
-            "mock_media",
+            "colab_media",
             "--studio-root",
             str(REPO_ROOT),
         ],
@@ -426,7 +426,7 @@ def test_init_project_default_adapter_override_and_cli_adapter_flag(tmp_path: Pa
     payload = json.loads(proc.stdout)
     for cap in ("image_generation", "single_image_edit"):
         prof = payload["project"]["engine_profiles"][cap]
-        assert prof["adapter"] == "mock_media"
+        assert prof["adapter"] == "colab_media"
         assert "execution_mode" not in prof
         assert "api_key_env" not in prof
 

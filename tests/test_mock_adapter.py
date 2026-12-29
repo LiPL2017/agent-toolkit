@@ -37,7 +37,7 @@ def _parse_png_chunks(raw_bytes: bytes) -> list[tuple[bytes, bytes]]:
 def test_base_adapter_is_abstract_and_mock_attributes() -> None:
     """BaseAdapter 不可直接实例化，MockMediaAdapter 声明正确的类属性。"""
     from adapters.base import BaseAdapter
-    from adapters.mock_media import MockMediaAdapter
+    from mock_media_adapter import MockMediaAdapter
 
     with pytest.raises(TypeError):
         BaseAdapter()  # type: ignore[abstract]
@@ -50,7 +50,7 @@ def test_base_adapter_is_abstract_and_mock_attributes() -> None:
 
 def test_mock_media_generates_valid_png_and_markdown(tmp_path: Path) -> None:
     """验证 mock_media 生成合法 PNG（IHDR/IDAT/IEND + 确定性色彩）、Markdown 与 raw.meta.json。"""
-    from adapters.mock_media import MockMediaAdapter
+    from mock_media_adapter import MockMediaAdapter
 
     project_dir = tmp_path / "proj"
     run_dir = project_dir / "work" / "runs" / "run_0001"
@@ -207,7 +207,7 @@ def test_mock_media_generates_valid_png_and_markdown(tmp_path: Path) -> None:
 
 def test_mock_media_dry_run_writes_nothing(tmp_path: Path) -> None:
     """dry_run=True 时返回 dry_run 状态，且不在 run_dir/raw 下写入任何文件。"""
-    from adapters.mock_media import MockMediaAdapter
+    from mock_media_adapter import MockMediaAdapter
 
     project_dir = tmp_path / "proj"
     run_dir = project_dir / "work" / "runs" / "run_0001"
@@ -245,7 +245,7 @@ def test_mock_media_dry_run_writes_nothing(tmp_path: Path) -> None:
 
 def test_mock_media_fault_injection_partial_and_full_failure(tmp_path: Path) -> None:
     """fail_unit_ids 故障注入应精确触发 partial_succeeded 或 failed，且失败单元不落盘产物。"""
-    from adapters.mock_media import MockMediaAdapter
+    from mock_media_adapter import MockMediaAdapter
 
     project_dir = tmp_path / "proj"
     items = [
@@ -403,7 +403,7 @@ def test_build_standard_meta_allows_null_model_seed_and_prompt() -> None:
 def test_mock_media_rejects_path_traversal_in_unit_or_filename(tmp_path: Path) -> None:
     """mock_media 应拒绝 unit_id 或 artifact filename 中的路径穿越尝试。"""
     from adapters.base import AdapterError
-    from adapters.mock_media import MockMediaAdapter
+    from mock_media_adapter import MockMediaAdapter
 
     adapter = MockMediaAdapter()
     project_dir = tmp_path / "proj"

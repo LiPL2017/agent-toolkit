@@ -1,7 +1,7 @@
 """三段式执行适配器抽象基类与 §5.3 标准化元数据构造工具。
 
-本模块仅依赖 Python 3.11+ 标准库，为所有可插拔执行后端（``mock_media``、``direct_model``、
-``colab_media`` 等）提供统一协议与元数据契约规范。
+本模块仅依赖 Python 3.11+ 标准库，为所有可插拔执行后端（``direct_model``、
+``colab_media``、``colab_blender``、``local_ffmpeg`` 等）提供统一协议与元数据契约规范。
 """
 
 from __future__ import annotations

@@ -5,11 +5,31 @@
   "description": "面向游戏生产的异构领域包：从概念原画、正交三视图到 PBR 3D 资产多产物包与交付归档，验证底座零改动跨领域扩展能力。",
   "unit_label": "资产",
   "group_label": "阵营/关卡",
+  "runtime_requirements": {
+    "base": ["python>=3.11"],
+    "local_tools": [],
+    "cloud_tools": [],
+    "env_options": [
+      {
+        "names": ["OPENAI_API_KEY", "GEMINI_API_KEY"],
+        "required_for": ["image_generation", "single_image_edit"],
+        "when": "execution_mode==http_api",
+        "note": "选 host_native（手动/网页/内置浏览器）或 colab_media 时无需 API Key"
+      }
+    ],
+    "unavailable_backends": [
+      {
+        "required_for": ["3d_asset_pack", "asset_bundle"],
+        "current_fallback": null,
+        "note": "真实 3D 建模后端（如 Tripo / Meshy / Colab 3D / Blender bpy 处理与引擎打包）尚未接入；本机安装 Blender 不会自动生成 3D 资产"
+      }
+    ]
+  },
   "default_engine_profiles": {
     "image_generation": {
       "adapter": "direct_model",
       "execution_mode": "http_api",
-      "alternatives": ["colab_media", "mock_media"],
+      "alternatives": ["colab_media"],
       "options": {
         "aspect_ratio": "1:1",
         "resolution": "1024x1024"
@@ -18,21 +38,21 @@
     "single_image_edit": {
       "adapter": "direct_model",
       "execution_mode": "http_api",
-      "alternatives": ["colab_media", "mock_media"],
+      "alternatives": ["colab_media"],
       "options": {
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
       }
     },
     "3d_asset_pack": {
-      "adapter": "mock_media",
+      "adapter": null,
       "alternatives": [],
       "options": {
         "pack_format": "glb_pbr"
       }
     },
     "asset_bundle": {
-      "adapter": "mock_media",
+      "adapter": null,
       "alternatives": [],
       "options": {
         "bundle_format": "glb"

@@ -109,19 +109,19 @@ def test_narrative_domain_loads_with_five_active_stages_and_profiles() -> None:
         profile = domain["default_engine_profiles"][cap]
         assert profile["adapter"] == "direct_model"
         assert profile["execution_mode"] == "http_api"
-        assert profile["alternatives"] == ["colab_media", "mock_media"]
+        assert profile["alternatives"] == ["colab_media"]
         assert profile["options"] == {"aspect_ratio": "16:9", "resolution": "1280x720"}
 
     video_profile = domain["default_engine_profiles"]["video_generation"]
     assert video_profile["adapter"] == "colab_media"
     assert video_profile["execution_mode"] == "subprocess"
-    assert video_profile["alternatives"] == ["mock_media"]
+    assert video_profile["alternatives"] == []
     assert video_profile["options"] == {"script_id": "render_videos", "gpu": "l4"}
 
     compose_profile = domain["default_engine_profiles"]["media_compose"]
     assert compose_profile["adapter"] == "local_ffmpeg"
     assert compose_profile["execution_mode"] == "subprocess"
-    assert compose_profile["alternatives"] == ["mock_media"]
+    assert compose_profile["alternatives"] == []
     assert compose_profile["options"] == {"target_lufs": -14.0}
 
     active = contract.active_stages(domain)

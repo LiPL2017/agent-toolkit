@@ -41,6 +41,40 @@ def _run_cli(
     )
 
 
+def _run_cli_with_test_mock(
+    args: list[str],
+    *,
+    env_override: dict[str, str] | None = None,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """仅在测试子进程内挂载离线 MockMediaAdapter 后调用 studio_cli.main。"""
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    if env_override:
+        env.update(env_override)
+    bootstrap = (
+        "import importlib, sys; "
+        f"sys.path.insert(0, {str(REPO_ROOT)!r}); "
+        f"sys.path.insert(0, {str(REPO_ROOT / 'tests')!r}); "
+        f"sys.path.insert(0, {str(SCRIPTS_DIR)!r}); "
+        "import adapter_loader, studio_cli; "
+        "real_import = adapter_loader._import_studio_module; "
+        "adapter_loader.TRUSTED_ADAPTER_REGISTRY['mock_media'] = 'mock_media_adapter:MockMediaAdapter'; "
+        "adapter_loader._import_studio_module = lambda m, studio_root=None: "
+        "importlib.import_module(m) if m == 'mock_media_adapter' else real_import(m, studio_root=studio_root); "
+        "raise SystemExit(studio_cli.main(sys.argv[1:]))"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", bootstrap, *args],
+        cwd=str(cwd or REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
 def _parse_json_stdout(proc: subprocess.CompletedProcess[str]) -> dict:
     """断言子进程返回码为 0 并解析 stdout JSON。"""
     assert proc.returncode == 0, f"CLI 执行失败 (rc={proc.returncode}): stderr={proc.stderr!r}"
@@ -185,7 +219,7 @@ def test_t15_text_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
 
     # 4. compile 编译 draft_production 批次
     compile_res = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "compile",
                 "--project-dir",
@@ -201,9 +235,9 @@ def test_t15_text_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
     assert compile_res["status"] == "prepared"
     assert [i["unit_id"] for i in compile_res["items"]] == ["sec_01"]
 
-    # 5. run 执行批次（MockMediaAdapter 生成 text/markdown）
+    # 5. run 执行批次（测试专用 MockMediaAdapter 生成 text/markdown）
     run_res = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "run",
                 "--project-dir",
@@ -497,7 +531,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
 
     # compile --units kf_01 -> authorize -> cancel-run
     comp1 = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "compile",
                 "--project-dir",
@@ -542,7 +576,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
 
     # compile --inherit-auth -> run --dry-run -> run -> sync -> critic
     comp2 = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "compile",
                 "--project-dir",
@@ -559,7 +593,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
         )
     )
     dry_res = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "run",
                 "--project-dir",
@@ -575,7 +609,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
     assert dry_res["status"] == "dry_run"
 
     _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "run",
                 "--project-dir",
@@ -642,7 +676,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
     proj_path.write_text(json.dumps(proj_data, ensure_ascii=False), encoding="utf-8")
 
     comp_host = _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "compile",
                 "--project-dir",
@@ -657,7 +691,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
         )
     )
     _parse_json_stdout(
-        _run_cli(
+        _run_cli_with_test_mock(
             [
                 "run",
                 "--project-dir",

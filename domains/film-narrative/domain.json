@@ -5,11 +5,46 @@
   "description": "剧情叙事短片制作管线（支持 180° 轴线、视线匹配与跨镜状态连续性校验）。",
   "unit_label": "镜头",
   "group_label": "场次",
+  "runtime_requirements": {
+    "base": ["python>=3.11"],
+    "local_tools": [
+      {
+        "name": "ffmpeg",
+        "required_for": ["media_compose"],
+        "note": "仅在真实成片剪辑、拼接与音画合成时需要本机安装并加入 PATH"
+      }
+    ],
+    "cloud_tools": [
+      {
+        "name": "google-colab-cli",
+        "command": "colab",
+        "required_for": ["video_generation"],
+        "env_optional": ["HF_TOKEN"],
+        "note": "也可改用 direct_model(host_native) 由网页/内置浏览器生成后登记"
+      }
+    ],
+    "env_options": [
+      {
+        "names": ["OPENAI_API_KEY", "GEMINI_API_KEY"],
+        "required_for": ["image_generation", "single_image_edit"],
+        "when": "execution_mode==http_api",
+        "note": "选 host_native（手动/网页/内置浏览器）或 colab_media 时无需 API Key"
+      }
+    ],
+    "optional_workflows": [
+      {
+        "skill": "film-previs-layout",
+        "adapter": "colab_blender",
+        "requires": ["google-colab-cli"],
+        "note": "Blender 运行在 Colab 云端容器内，本机无需安装 Blender"
+      }
+    ]
+  },
   "default_engine_profiles": {
     "image_generation": {
       "adapter": "direct_model",
       "execution_mode": "http_api",
-      "alternatives": ["colab_media", "mock_media"],
+      "alternatives": ["colab_media"],
       "options": {
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
@@ -18,7 +53,7 @@
     "single_image_edit": {
       "adapter": "direct_model",
       "execution_mode": "http_api",
-      "alternatives": ["colab_media", "mock_media"],
+      "alternatives": ["colab_media"],
       "options": {
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
@@ -27,7 +62,7 @@
     "video_generation": {
       "adapter": "colab_media",
       "execution_mode": "subprocess",
-      "alternatives": ["mock_media"],
+      "alternatives": [],
       "options": {
         "script_id": "render_videos",
         "gpu": "l4"
@@ -36,7 +71,7 @@
     "media_compose": {
       "adapter": "local_ffmpeg",
       "execution_mode": "subprocess",
-      "alternatives": ["mock_media"],
+      "alternatives": [],
       "options": {
         "target_lufs": -14.0
       }

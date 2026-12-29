@@ -79,7 +79,6 @@ except ImportError:
 
 # 受信任执行适配器注册表：严禁从用户 project.json 加载任意 Python 路径
 TRUSTED_ADAPTER_REGISTRY: dict[str, str] = {
-    "mock_media": "adapters.mock_media:MockMediaAdapter",
     "direct_model": "adapters.direct_model:DirectModelAdapter",
     "colab_media": "adapters.colab_media:ColabMediaAdapter",
     "local_ffmpeg": "adapters.local_ffmpeg:LocalFfmpegAdapter",
@@ -616,6 +615,10 @@ def compile_run(
                     f"engine_profiles 缺少能力 {capability!r} 的配置"
                 )
             adapter_id = profile.get("adapter")
+            if adapter_id is None:
+                raise RunLifecycleError(
+                    f"能力 {capability!r} 尚未接入真实执行后端（当前 adapter 为空）"
+                )
             adapter = load_adapter(adapter_id, studio_root=studio_root)
             execution_mode = profile.get("execution_mode", adapter.execution_mode)
             # 仅允许将免费适配器升级为付费，严禁 profile.is_paid=false 降级受信任付费适配器

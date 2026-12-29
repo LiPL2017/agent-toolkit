@@ -233,7 +233,7 @@ def test_domain_packs_valid_minimal_schemas() -> None:
         profile = film["default_engine_profiles"][cap]
         assert profile["adapter"] == "direct_model"
         assert profile["execution_mode"] == "http_api"
-        assert profile["alternatives"] == ["colab_media", "mock_media"]
+        assert profile["alternatives"] == ["colab_media"]
 
     film_stages = {s["id"]: s for s in film["stages"]}
     assert film_stages["intake"]["ui_widget"] == "intake_upload"
