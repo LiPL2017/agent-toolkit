@@ -17,10 +17,10 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 ## 实时 3D 资产技术规范
 
 1. **三角形预算（`tri_budget`）与 LOD 层级（`lod_levels`）**：
-   - 根据上游 `asset_class` 严格约束 `LOD0` 面数上限（如常规 `Prop` 控制在 `500–5,000` 三角面，`Hero` 主角/关键武器控制在 `15,000–60,000` 三角面），禁止无节制超高模直接入库。
-   - 明确声明多级细节 `lod_levels`（如 `["LOD0", "LOD1", "LOD2", "LOD3"]`）与逐级减面目标（如 `100% / 50% / 25% / 10%`），确保中远景合批与帧率预算可控。
+   - 根据上游 `asset_class`（合法枚举：`character | prop | weapon | environment | vehicle | vfx_mesh`）严格约束 `LOD0` 面数上限（如常规 `Prop`（`prop`）控制在 `500–5,000` 三角面，`Hero` 主角/关键武器（`character` / `weapon`）控制在 `15,000–60,000` 三角面），禁止无节制超高模直接入库。
+   - 明确声明多级细节 `lod_levels`（`0..6` 之间的整数，表示 `LOD` 层级数量，如 `4` 对应 `LOD0`–`LOD3`）与逐级减面目标（如 `100% / 50% / 25% / 10%`），确保中远景合批与帧率预算可控。
 2. **PBR 金属-粗糙度贴图规范（Metallic-Roughness PBR）**：
-   - 必须使用行业标准金属-粗糙度管线输出干净的物理贴图通道：`albedo`（sRGB 固有色，严禁携带方向光阴影）、`normal`（切线空间法线，按目标引擎区分 Y 轴朝向）、`roughness`（线性粗糙度）、`metallic`（线性金属度）、`ao`（环境光遮蔽），含自发光部位时补充 `emissive`。
+   - 必须使用行业标准金属-粗糙度管线并在 `pbr_maps`（合法枚举：`albedo | normal | roughness | metallic | ao | emissive | opacity`）中显式声明输出通道：`albedo`（sRGB 固有色，严禁携带方向光阴影）、`normal`（切线空间法线，按目标引擎区分 Y 轴朝向）、`roughness`（线性粗糙度）、`metallic`（线性金属度）、`ao`（环境光遮蔽），含自发光或半透明部位时补充 `emissive` / `opacity`。
 3. **纹理分辨率（`texture_res`）**：
    - 必须严格限定为 **2 的幂次**边长：`256`、`512`、`1024`、`2048`、`4096`（严禁出现 `1000`、`1500`、`3000` 等非 2 的幂次分辨率，防止引擎压缩、Mipmap 生成与显存对齐报错）。
 4. **目标实时引擎适配（`target_engine`）**：
@@ -31,7 +31,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
      - `blender`：Principled BSDF 材质校准基准、glTF 2.0 导入验证；
      - `generic_gltf`：跨引擎标准 glTF 2.0 / GLB 通用交换包。
 5. **绑定类型（`rig_type`）**：
-   - 必须显式标注骨骼与可动层级类型：`none`（纯静态刚体道具）、`rigid_socket`（带子部件/挂点插槽机械体）、`humanoid`（标准双足人形骨架，兼容引擎重定向）、`quadruped` 或 `custom_creature`。
+   - 必须显式标注骨骼与可动层级类型（合法枚举：`none | static | humanoid | quadruped | prop_rig`）：`none`（无骨骼绑定）、`static`（纯静态刚体资产）、`humanoid`（标准双足人形骨架，兼容引擎重定向）、`quadruped`（四足生物骨架）、`prop_rig`（带可动子部件或挂点插槽的道具/机械体绑定）。
 
 ## 多产物契约与跨阶段依赖强制规范
 
@@ -49,7 +49,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 | 受众层 | 字段 | 写作要求 |
 | :--- | :--- | :--- |
 | **对外零门槛（Gate 审阅/交付）** | `summary_plain` | 用纯大白话中文描述最终 3D 模型包含哪些部件、外观质感、可否导入游戏引擎使用与预览图效果；**禁止**出现 `tri_budget`、`lod_levels`、`albedo`、`metallic`、`roughness`、`glTF`、`rig_type`、`deliverable_id` 等术语 |
-| **对内专业规格** | `spec_pro` + `ext.game_asset` | 完整声明 `capability`（`3d_asset_pack` 或 `asset_bundle`）、`expected_artifacts`（含 `preview.png` 与 `mesh.glb`）、`depends_on`，并在 `ext.game_asset` 中落盘 `tri_budget`、`lod_levels`、`texture_res`、`pbr_channels`、`target_engine`、`rig_type` |
+| **对内专业规格** | `spec_pro` + `ext.game_asset` | 完整声明 `capability`（`3d_asset_pack` 或 `asset_bundle`）、`expected_artifacts`（含 `preview.png` 与 `mesh.glb`）、`depends_on`，并在 `ext.game_asset` 中落盘 `tri_budget`、`lod_levels`（`0..6` 整数，对应 LOD 层级数量）、`texture_res`、`pbr_maps`、`target_engine`、`rig_type` |
 
 ## Structured Change Proposal 交接模板
 
@@ -93,10 +93,10 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
           "params": {
             "target_engine": "ue5",
             "tri_budget": 45000,
-            "lod_levels": ["LOD0", "LOD1", "LOD2", "LOD3"],
+            "lod_levels": 4,
             "texture_res": 2048,
             "pbr_workflow": "metallic_roughness",
-            "pbr_channels": ["albedo", "normal", "roughness", "metallic", "ao", "emissive"],
+            "pbr_maps": ["albedo", "normal", "roughness", "metallic", "ao", "emissive"],
             "rig_type": "humanoid",
             "normal_format": "directx"
           }
@@ -119,12 +119,12 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
         "lineage": {},
         "ext": {
           "game_asset": {
-            "asset_class": "Hero",
+            "asset_class": "character",
             "target_engine": "ue5",
             "tri_budget": 45000,
-            "lod_levels": ["LOD0", "LOD1", "LOD2", "LOD3"],
+            "lod_levels": 4,
             "texture_res": 2048,
-            "pbr_channels": ["albedo", "normal", "roughness", "metallic", "ao", "emissive"],
+            "pbr_maps": ["albedo", "normal", "roughness", "metallic", "ao", "emissive"],
             "rig_type": "humanoid"
           }
         }
@@ -137,7 +137,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 
 ### 模板 B：创建 `delivery`（`asset_bundle`）终审打包单元（`scope: "project"`）
 
-必须在单元顶层声明 `deliverable_id`，在 `deliverables[]` 中登记条目，并在 `depends_on` 中引用全部上游 `asset_3d_pack` 单元：
+必须在单元顶层声明 `deliverable_id`，在 `deliverables[]` 中登记条目，并在 `depends_on` 中引用全部上游 `asset_3d_pack` 单元（`domain.json` 默认 `asset_bundle` 的 `bundle_format` 为 `"glb"`，对应产物 `primary.glb`；若项目配置覆盖为 `"zip"`，则对应 `primary.zip` 与 `application/zip`）：
 
 ```json
 {
@@ -148,8 +148,8 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
       {
         "id": "ironclad_ue5_pack",
         "title_plain": "铁卫前哨阵营 3D 资产交付包（含模型、贴图与引擎导入说明）",
-        "path": "deliverables/ironclad_outpost_ironclad_ue5_pack_v001.zip",
-        "media_type": "application/zip"
+        "path": "deliverables/ironclad_outpost_ironclad_ue5_pack_v001.glb",
+        "media_type": "model/gltf-binary"
       }
     ],
     "units": [
@@ -161,7 +161,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
         "deliverable_id": "ironclad_ue5_pack",
         "status": "pending",
         "current_revision": 0,
-        "summary_plain": "【最终交付打包】将已验收通过的护卫机器人与能源补给箱三维模型、贴图整理成可直接导入游戏引擎的完整压缩包",
+        "summary_plain": "【最终交付打包】将已验收通过的护卫机器人与能源补给箱三维模型、贴图整理成可直接导入游戏引擎的完整资产包",
         "dependencies": {
           "global_sections": ["global_style"],
           "subjects": ["ironclad_sentinel", "supply_crate"],
@@ -190,7 +190,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
           "params": {
             "target_engine": "ue5",
             "supported_engines": ["ue5", "unity", "godot", "blender", "generic_gltf"],
-            "bundle_format": "zip",
+            "bundle_format": "glb",
             "include_lod_manifest": true,
             "allowed_texture_res": [256, 512, 1024, 2048, 4096]
           }
@@ -199,8 +199,8 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
           {
             "id": "primary",
             "role": "primary",
-            "filename": "primary.zip",
-            "media_type": "application/zip"
+            "filename": "primary.glb",
+            "media_type": "model/gltf-binary"
           }
         ],
         "artifacts": [],
@@ -245,10 +245,9 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 
 | 规则 ID | 判定标准 | 失败时建议处理 |
 | :--- | :--- | :--- |
-| `universal_artifact_free` | `preview.png` 无渲染损坏或破面穿帮，`mesh.glb` 文件非空且法线朝向正确 | `retryable: true`（重新生成网格/预览） |
-| `asset_3d_budget_and_pot` | 实际三角面数未超出 `tri_budget` 上限，纹理分辨率属于 2 的幂次（`256`–`4096`），`lod_levels` 完整 | `retryable: true`（重新减面或重采样贴图） |
-| `asset_3d_pbr_cleanliness` | `albedo` 无烘焙方向光投影，`normal` / `roughness` / `metallic` / `ao` / `emissive` 通道齐备且符合 `target_engine` 规范 | `retryable: true`（剥离贴图残余阴影并校准法线通道） |
-| `asset_3d_turnaround_fidelity` | 3D 几何轮廓、比例与姿态（如 `rig_type` 对应骨架要求）与上游三视图一致 | `retryable: true`（对齐比例后重生成）；三视图本身缺陷时标 `retryable: false` |
+| `universal_artifact_free` | `preview.png` 无渲染损坏或破面穿帮，`mesh.glb` 文件非空、法线朝向正确且几何轮廓与上游三视图一致 | `retryable: true`（重新生成网格/预览）；三视图本身缺陷时标 `retryable: false` |
+| `game_tri_budget_ok` | 实际三角面数未超出 `tri_budget` 上限，纹理分辨率属于 2 的幂次（`256`–`4096`），`lod_levels`（`0..6` 整数）与 `rig_type` 符合规范 | `retryable: true`（重新减面或重采样贴图） |
+| `game_pbr_maps_complete` | `pbr_maps` 声明通道（`albedo` / `normal` / `roughness` / `metallic` / `ao` / `emissive` / `opacity`）齐备，`albedo` 无烘焙方向光投影，且法线与通道格式符合 `target_engine` 规范 | `retryable: true`（剥离贴图残余阴影并补齐/校准贴图通道） |
 
 ## Red Flags — 立即停止并修正
 

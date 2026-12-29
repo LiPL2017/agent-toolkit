@@ -236,3 +236,45 @@ def test_game_3d_tech_artist_json_examples_include_preview_mesh_and_deliverable(
     assert found_3d_pack_artifacts, "game-3d-tech-artist 缺少包含 preview.png 与 mesh.glb 的 expected_artifacts 示例"
     assert found_turnaround_dep, "game-3d-tech-artist 缺少显式引用上游 turnaround_sheet 的 depends_on 示例"
     assert found_deliverable_unit, "game-3d-tech-artist 缺少声明顶层 deliverable_id 的 delivery 单元示例"
+
+
+def test_game_skills_unit_examples_pass_domain_validator_and_critic_rules() -> None:
+    """三位专家 Skill 的单元 JSON 示例必须通过 game-asset-3d 校验器，且 Critic 规则 ID 与 domain.json 对齐。"""
+    import importlib.util
+
+    domain_dir = REPO_ROOT / "domains" / "game-asset-3d"
+    domain = json.loads((domain_dir / "domain.json").read_text(encoding="utf-8"))
+    spec = importlib.util.spec_from_file_location("game_asset_validator", domain_dir / "validator.py")
+    assert spec is not None and spec.loader is not None
+    validator_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator_mod)
+
+    checked_units = 0
+    for skill_name in M4_GAME_SKILLS:
+        text = (SKILLS_DIR / skill_name / "SKILL.md").read_text(encoding="utf-8")
+        for block in _extract_json_blocks(text):
+            units = (block.get("changes") or {}).get("units")
+            if not isinstance(units, list):
+                continue
+            for unit in units:
+                checked_units += 1
+                errors = validator_mod.validate_domain(REPO_ROOT, {"units": [unit]}, {}, domain)
+                assert errors == [], f"{skill_name} 单元 {unit.get('id')!r} 未通过 validate_domain: {errors}"
+
+    assert checked_units == 6
+
+    stage_rules = {
+        stage["id"]: stage["critic"]["rules"]
+        for stage in domain["stages"]
+        if isinstance(stage.get("critic"), dict)
+    }
+    expected_skill_rules = {
+        "game-concept-artist": stage_rules["concept_art"],
+        "game-turnaround-artist": stage_rules["turnaround_sheet"],
+        "game-3d-tech-artist": stage_rules["asset_3d_pack"],
+    }
+    for skill_name, rules in expected_skill_rules.items():
+        text = (SKILLS_DIR / skill_name / "SKILL.md").read_text(encoding="utf-8")
+        for rule_id in rules:
+            assert rule_id in text, f"{skill_name} 缺少 domain.json Critic 规则 ID: {rule_id!r}"
+

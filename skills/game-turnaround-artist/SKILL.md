@@ -21,7 +21,7 @@ description: Use when authoring turnaround_sheet units in game-asset-3d projects
    - 所有正交视角（`front` / `back` / `left` / `right`）必须采用无透视消失点的正交投影排布，且头顶、肩线、腰带、武器挂点或底座边缘必须在同一水平基线上严格齐平。
 2. **标准中性姿态与水平基准面**：
    - **角色与生物资产**：强制使用中性对称的 `A-pose`（双臂自然下垂外展约 30°–45°）或 `T-pose`（双臂水平平举），手指微微张开不粘连，双脚自然分开，避免动态挥砍/遮挡动作，确保腋下、背部接口与腿部内侧可供下游直接建模与骨骼绑定。
-   - **道具与环境模块（`Prop` / `Environment`）**：必须稳固放置在水平基准面（ground plane）上，底部接触线平直无透视倾斜。
+   - **道具与环境模块（`prop` / `environment`）**：必须稳固放置在水平基准面（ground plane）上，底部接触线平直无透视倾斜。
 3. **无阴影平光照明（Unlit Flat Lighting）**：
    - 强制要求无环境投影的均匀平光（`unlit` / `flat lighting`），**严禁**烘焙强聚光灯阴影、大片戏剧化黑死角或环境彩色反光污染固有色，保证 3D 美术能准确提取局部结构线与基础色。
 4. **等高比例参考线（Scale Bar & Proportion Ticks）**：
@@ -86,7 +86,7 @@ description: Use when authoring turnaround_sheet units in game-asset-3d projects
         "lineage": {},
         "ext": {
           "game_asset": {
-            "asset_class": "Hero",
+            "asset_class": "character",
             "pose_standard": "A-pose",
             "lighting_mode": "unlit_flat",
             "turnaround_views": [
@@ -129,7 +129,7 @@ description: Use when authoring turnaround_sheet units in game-asset-3d projects
         "lineage": {},
         "ext": {
           "game_asset": {
-            "asset_class": "Prop",
+            "asset_class": "prop",
             "pose_standard": "ground_plane",
             "lighting_mode": "unlit_flat",
             "turnaround_views": [
@@ -171,9 +171,8 @@ description: Use when authoring turnaround_sheet units in game-asset-3d projects
 | 规则 ID | 判定标准 | 失败时建议处理 |
 | :--- | :--- | :--- |
 | `universal_artifact_free` | 无四肢错位、缺失视图、拼接重叠或残缺裁切 | `retryable: true`（重新生成并收紧排布约束） |
-| `turnaround_orthographic_alignment` | `front`/`back`/`left`/`right` 视角高度、特征部位沿水平参考线对齐，无强透视歪斜 | `retryable: true`（强化正交投影与比例参考线约束） |
-| `turnaround_neutral_pose` | 角色保持标准 `A-pose` / `T-pose` 且无自遮挡；道具稳固落在水平基准面上 | `retryable: true`（纠正姿态角度或基准面贴合） |
-| `turnaround_unlit_flat_lighting` | 画面处于均匀无阴影平光状态，未烘焙强方向性阴影或环境染光 | `retryable: true`（强化 `unlit` 与去投影否定词） |
+| `game_orthographic_alignment` | `front`/`back`/`left`/`right` 视角高度、特征部位沿水平参考线对齐且无强透视歪斜；角色保持中性 `A-pose` / `T-pose`，道具稳固落在水平基准面上 | `retryable: true`（强化正交投影、中性姿态与比例参考线约束） |
+| `game_unlit_flat_lighting` | 画面处于均匀无阴影平光状态（`unlit` / `flat lighting`），未烘焙强方向性阴影或环境染光 | `retryable: true`（强化 `unlit` 与去投影否定词） |
 
 ## Red Flags — 立即停止并修正
 

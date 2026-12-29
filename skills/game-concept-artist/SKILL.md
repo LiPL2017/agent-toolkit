@@ -25,9 +25,9 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 4. **材质标注（Material Callouts）**：
    - 在概念设计与描述中明确区分四大核心表面材质：`metal`（冷硬高光与倒角磨损）、`cloth`（织物垂坠褶皱与柔和漫反射）、`stone`（厚重体块断层与风化粗糙感）及 `emissive`（克制且聚焦的自发光符文/能量槽）。
 5. **主次资产区分（Hero vs Prop）**：
-   - 严格区分 `asset_class`：
-     - `Hero`（主角/Boss/核心武器/关键载具）：赋予独一无二的非对称记忆点与更高资源预算；
-     - `Prop`（通用环境道具/箱罐/路牌/建筑组件）：保持模块化可读性与适中面数预算，绝不抢夺主资产视觉焦点。
+   - 严格区分主次资产层级（主力资产 `Hero` vs 普通道具 `Prop`）并映射至 `ext.game_asset.asset_class` 合法枚举（`character | prop | weapon | environment | vehicle | vfx_mesh`）：
+     - 主力资产（Hero，如 `character` / `weapon` / `vehicle`）：赋予独一无二的非对称记忆点与更高资源预算；
+     - 普通道具（Prop，如 `prop` / `environment` / `vfx_mesh`）：保持模块化可读性与适中面数预算，绝不抢夺主资产视觉焦点。
 
 ## 概念原画绝对红线（Hard Concept Art Red Line）
 
@@ -40,7 +40,7 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 | 受众层 | 字段 | 写作要求 |
 | :--- | :--- | :--- |
 | **对外零门槛（Gate 1 / 画廊）** | `summary_plain` | 用纯大白话中文描述资产外观气质、主要配色、核心材质和用途；**禁止**出现 `Silhouette`、`Value Grouping`、`tri_budget`、`lod_levels`、`single_image_edit`、`dependency_hash` 等术语 |
-| **对内专业规格** | `spec_pro` + `ext.game_asset` | 绑定 `image_generation` 或 `single_image_edit` 能力、清晰英文视觉提示词（明确排除小字/UI 图标），并在 `ext.game_asset` 中填写 `asset_class`、`target_engine`、`tri_budget`、`texture_res`、`lod_levels` 等制作预算 |
+| **对内专业规格** | `spec_pro` + `ext.game_asset` | 绑定 `image_generation` 或 `single_image_edit` 能力、清晰英文视觉提示词（明确排除小字/UI 图标），并在 `ext.game_asset` 中填写 `asset_class`（`character | prop | weapon | environment | vehicle | vfx_mesh`）、`target_engine`、`tri_budget`、`texture_res`、`lod_levels`（`0..6` 整数，表示 LOD 层级数量）等制作预算 |
 
 每个新建 `concept_art` 单元须包含：`id`、`group_id`、`order`、`stage_id: "concept_art"`、`status: "plan_draft"`、`current_revision: 0`、`summary_plain`、`dependencies: {global_sections, subjects, references}`、`depends_on: []`、`spec_pro`、`artifacts: []`、`lineage: {}`、`ext.game_asset`。
 
@@ -118,11 +118,11 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
         "lineage": {},
         "ext": {
           "game_asset": {
-            "asset_class": "Hero",
+            "asset_class": "character",
             "target_engine": "ue5",
             "tri_budget": 45000,
             "texture_res": 2048,
-            "lod_levels": ["LOD0", "LOD1", "LOD2", "LOD3"],
+            "lod_levels": 4,
             "material_callouts": ["metal", "cloth", "stone", "emissive"],
             "scale_height_m": 2.2
           }
@@ -151,11 +151,11 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
         "lineage": {},
         "ext": {
           "game_asset": {
-            "asset_class": "Prop",
+            "asset_class": "prop",
             "target_engine": "ue5",
             "tri_budget": 3200,
             "texture_res": 1024,
-            "lod_levels": ["LOD0", "LOD1", "LOD2"],
+            "lod_levels": 3,
             "material_callouts": ["metal", "stone", "emissive"],
             "scale_height_m": 0.75
           }
@@ -187,10 +187,9 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 
 | 规则 ID | 判定标准 | 失败时建议处理 |
 | :--- | :--- | :--- |
-| `universal_artifact_free` | 无畸变、肢体错位、裁切残缺或噪点伪影 | `retryable: true`（调整提示词重生成） |
-| `concept_silhouette_and_value` | 主体剪影轮廓清晰可辨，明度分组有明确视觉重心 | `retryable: true`（强化背景留纯与明度对比描述） |
-| `concept_no_baked_text_or_ui` | 画面中未出现模型强行绘制的小号说明文字、尺寸数字、水印或 UI 图标 | `retryable: true`（清理违规词并强化否定排除） |
-| `concept_scale_consistency` | 符合所属阵营/关卡既定比例基准，未破坏 `Hero` 与 `Prop` 尺度关系 | `retryable: true`（补充尺度锚点约束） |
+| `universal_artifact_free` | 无畸变、肢体错位、裁切残缺或噪点伪影，且画面中未出现模型烘焙的小号说明文字、尺寸数字、水印或 UI 图标 | `retryable: true`（调整提示词并强化否定排除后重生成） |
+| `game_silhouette_readability` | 主体剪影轮廓清晰可辨，明度分组有明确视觉重心，外轮廓未被琐碎细节破坏 | `retryable: true`（强化背景留纯与明度对比描述） |
+| `game_faction_style_consistency` | 符合所属阵营/关卡美术圣经的色板、材质与比例基准，未破坏主力资产（`Hero`）与普通道具（`Prop`）尺度关系 | `retryable: true`（补充阵营色板与尺度锚点约束） |
 
 ## Red Flags — 立即停止并修正
 
