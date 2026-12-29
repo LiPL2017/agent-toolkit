@@ -597,3 +597,130 @@ def test_cli_init_engine_subcommand(tmp_path: Path) -> None:
     assert edit_prof["options"]["engine_fingerprint"] == _sha256_file(
         proj_dir / "work" / "engines" / "render_image_edit.py"
     )
+
+
+def test_bootstrap_rejects_unknown_and_conflicting_model_overrides(tmp_path: Path) -> None:
+    """bootstrap_colab_engines 必须在落盘前拒绝未知/未请求的 model_overrides 键及能力与 script_id 冲突覆盖。"""
+    from adapters.base import AdapterError
+    from adapters.colab_media import bootstrap_colab_engines
+
+    proj_dir = _seed_commercial_project(
+        tmp_path / "proj_bad_override",
+        units=[_make_unit("shot_01", capability="image_generation", prompt="test")],
+    )
+
+    # 未知键 -> 拒绝且不创建 work/engines/
+    with pytest.raises(AdapterError, match="unknown_cap"):
+        bootstrap_colab_engines(
+            proj_dir,
+            capabilities=["image_generation"],
+            model_overrides={"unknown_cap": "org/model"},
+            studio_root=REPO_ROOT,
+        )
+    assert not (proj_dir / "work" / "engines").exists()
+
+    # 未请求能力的键（即使属于受信任能力） -> 拒绝且不创建 work/engines/
+    with pytest.raises(AdapterError, match="render_videos|video_generation"):
+        bootstrap_colab_engines(
+            proj_dir,
+            capabilities=["image_generation"],
+            model_overrides={"video_generation": "org/i2v"},
+            studio_root=REPO_ROOT,
+        )
+    assert not (proj_dir / "work" / "engines").exists()
+
+    # 同一能力与其映射 script_id 冲突 -> 拒绝且不创建 work/engines/
+    with pytest.raises(AdapterError, match="冲突"):
+        bootstrap_colab_engines(
+            proj_dir,
+            capabilities=["image_generation"],
+            model_overrides={
+                "image_generation": "org/model-a",
+                "render_images": "org/model-b",
+            },
+            studio_root=REPO_ROOT,
+        )
+    assert not (proj_dir / "work" / "engines").exists()
+
+
+def test_execute_batch_preflight_blocks_gpu_mismatch_sibling_drift_and_bad_artifact_filename(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """execute_batch 必须在启动任何子进程前拦截 batch GPU 篡改、同批兄弟单元配置漂移与越界 expected_filename。"""
+    import copy
+    import adapter_loader
+    from adapters.base import AdapterError
+    from adapters.colab_media import ColabMediaAdapter, bootstrap_colab_engines
+
+    proj_dir = _seed_commercial_project(
+        tmp_path / "proj_preflight",
+        units=[
+            _make_unit("shot_01", capability="image_generation", prompt="one"),
+            _make_unit("shot_02", capability="image_generation", prompt="two"),
+        ],
+    )
+    bootstrap_colab_engines(
+        proj_dir,
+        capabilities=["image_generation"],
+        model_overrides={"image_generation": "black-forest-labs/FLUX.1-dev"},
+        gpu="l4",
+        studio_root=REPO_ROOT,
+    )
+    manifest = adapter_loader.compile_run(proj_dir, studio_root=REPO_ROOT)
+    run_dir = proj_dir / "work" / "runs" / manifest["run_id"]
+    batches_path = run_dir / "colab_batches.json"
+    orig_batches_text = batches_path.read_text(encoding="utf-8")
+
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(
+        ColabMediaAdapter,
+        "_run_subprocess",
+        lambda self, cmd, **kwargs: spawned.append(cmd),
+    )
+    adapter = ColabMediaAdapter()
+
+    # 1. colab_batches.json 中 batch.gpu 与单元 profile.gpu 不一致 -> 拒绝且零启动
+    tampered_batches = json.loads(orig_batches_text)
+    tampered_batches["batches"][0]["gpu"] = "a100"
+    batches_path.write_text(json.dumps(tampered_batches), encoding="utf-8")
+    with pytest.raises(AdapterError, match="GPU"):
+        adapter.execute_batch(proj_dir, run_dir, manifest, dry_run=False)
+    assert spawned == []
+    batches_path.write_text(orig_batches_text, encoding="utf-8")
+
+    # 2. 同批兄弟单元包含 options.script -> 拒绝且零启动
+    bad_sibling_script = copy.deepcopy(manifest)
+    bad_sibling_script["items"][1]["profile"]["options"]["script"] = "/tmp/evil.py"
+    with pytest.raises(AdapterError, match="options.script"):
+        adapter.execute_batch(proj_dir, run_dir, bad_sibling_script, dry_run=False)
+    assert spawned == []
+
+    # 3. 同批兄弟单元包含 high_mem=True -> 拒绝且零启动
+    bad_sibling_hm = copy.deepcopy(manifest)
+    bad_sibling_hm["items"][1]["profile"]["options"]["high_mem"] = True
+    with pytest.raises(AdapterError, match="high_mem"):
+        adapter.execute_batch(proj_dir, run_dir, bad_sibling_hm, dry_run=False)
+    assert spawned == []
+
+    # 4. 同批兄弟单元 GPU 与首单元不一致 -> 拒绝且零启动
+    bad_sibling_gpu = copy.deepcopy(manifest)
+    bad_sibling_gpu["items"][1]["profile"]["options"]["gpu"] = "a100"
+    with pytest.raises(AdapterError, match="GPU"):
+        adapter.execute_batch(proj_dir, run_dir, bad_sibling_gpu, dry_run=False)
+    assert spawned == []
+
+    # 5. 同批兄弟单元 script_id 不一致 -> 拒绝且零启动
+    bad_sibling_sid = copy.deepcopy(manifest)
+    bad_sibling_sid["items"][1]["profile"]["options"]["script_id"] = "render_image_edit"
+    with pytest.raises(AdapterError, match="script_id"):
+        adapter.execute_batch(proj_dir, run_dir, bad_sibling_sid, dry_run=False)
+    assert spawned == []
+
+    # 6. expected_artifacts[0].filename 路径越界 -> 预检拒绝且零启动
+    bad_artifact = copy.deepcopy(manifest)
+    bad_artifact["items"][1]["expected_artifacts"][0]["filename"] = "../../escape.png"
+    with pytest.raises(AdapterError, match="越界"):
+        adapter.execute_batch(proj_dir, run_dir, bad_artifact, dry_run=False)
+    assert spawned == []
+

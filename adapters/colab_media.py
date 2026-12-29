@@ -457,11 +457,29 @@ def bootstrap_colab_engines(
             raise AdapterError(f"不支持的 Colab 引擎能力: {cap!r}")
 
     overrides = dict(model_overrides) if model_overrides is not None else {}
-    # 校验共享模板时不存在互相冲突的 model_override
+    allowed_override_keys = {
+        key
+        for cap in target_caps
+        for key in (cap, CAPABILITY_DEFAULT_SCRIPT_ID[cap])
+    }
+    unknown_keys = sorted(str(k) for k in overrides if k not in allowed_override_keys)
+    if unknown_keys:
+        raise AdapterError(
+            f"model_overrides 包含未知或未请求的能力/script_id 键: {unknown_keys!r}"
+        )
+
+    # 校验能力与映射 script_id 之间、以及共享模板的能力之间不存在冲突覆盖
     script_override_map: dict[str, str] = {}
     for cap in target_caps:
         script_id = CAPABILITY_DEFAULT_SCRIPT_ID[cap]
-        chosen = overrides.get(cap) if cap in overrides else overrides.get(script_id)
+        has_cap = cap in overrides
+        has_script = script_id in overrides
+        if has_cap and has_script and overrides[cap] != overrides[script_id]:
+            raise AdapterError(
+                f"model_overrides 中能力 {cap!r} 与其映射脚本 {script_id!r} 配置冲突: "
+                f"{overrides[cap]!r} vs {overrides[script_id]!r}"
+            )
+        chosen = overrides[cap] if has_cap else overrides.get(script_id)
         if chosen is not None:
             if script_id in script_override_map and script_override_map[script_id] != chosen:
                 raise AdapterError(
@@ -825,6 +843,28 @@ class ColabMediaAdapter(BaseAdapter):
                 else (manifest.get("profile") or {})
             )
             batch_opts = _get_options(batch_profile)
+            ref_cap = (
+                str(ref_item.get("capability") or (ref_item.get("spec_pro") or {}).get("capability") or "")
+                if isinstance(ref_item, dict)
+                else ""
+            )
+            ref_script_id = _resolve_script_id(batch_profile, ref_cap)
+            if ref_script_id != script_id:
+                raise AdapterError(
+                    f"批次 {script_id!r} 首单元 {unit_ids[0]!r} 的 script_id 不匹配: {ref_script_id!r}"
+                )
+
+            profile_gpu = _resolve_gpu(batch_profile)
+            if batch.get("gpu") is not None:
+                batch_gpu = _validate_gpu_value(batch.get("gpu"))
+                if batch_gpu != profile_gpu:
+                    raise AdapterError(
+                        f"批次 {script_id!r} 的 GPU 与单元配置不一致: "
+                        f"{batch_gpu!r} != {profile_gpu!r}"
+                    )
+            else:
+                batch_gpu = profile_gpu
+
             for uid in unit_ids[1:]:
                 other_item = items_by_id.get(uid)
                 other_prof = (
@@ -832,6 +872,21 @@ class ColabMediaAdapter(BaseAdapter):
                     if isinstance(other_item, dict) and isinstance(other_item.get("profile"), dict)
                     else batch_profile
                 )
+                other_cap = (
+                    str(other_item.get("capability") or (other_item.get("spec_pro") or {}).get("capability") or "")
+                    if isinstance(other_item, dict)
+                    else ""
+                )
+                other_script_id = _resolve_script_id(other_prof, other_cap)
+                if other_script_id != script_id:
+                    raise AdapterError(
+                        f"批次 {script_id!r} 内单元 {uid!r} script_id 不一致: {other_script_id!r}"
+                    )
+                other_gpu = _resolve_gpu(other_prof)
+                if other_gpu != batch_gpu:
+                    raise AdapterError(
+                        f"批次 {script_id!r} 内单元 {uid!r} GPU 不一致: {other_gpu!r} != {batch_gpu!r}"
+                    )
                 other_opts = _get_options(other_prof)
                 if (
                     other_opts.get("engine_fingerprint") != batch_opts.get("engine_fingerprint")
@@ -839,13 +894,25 @@ class ColabMediaAdapter(BaseAdapter):
                 ):
                     raise AdapterError(f"批次 {script_id!r} 内存在不一致的冻结指纹配置")
 
-            batch_gpu = _validate_gpu_value(batch.get("gpu") or _resolve_gpu(batch_profile))
             script_path, req_path = self.verify_frozen_engine(proj_dir, script_id, batch_profile)
 
             tasks_path = _ensure_within(target_run_dir, str(batch["tasks_file"]))
             if not tasks_path.is_file():
                 raise AdapterError(f"批次任务文件不存在: {tasks_path}")
             raw_batch_dir = _ensure_within(target_run_dir, str(batch["raw_batch_dir"]))
+
+            # 预检每个单元的输出目录与预期文件名，杜绝派发付费 GPU 后才因越界文件名失败
+            media_ext = ".mp4" if mode == "videos" else ".png"
+            for uid in unit_ids:
+                unit_raw_dir = _safe_unit_dir(target_run_dir / "raw", uid)
+                item = items_by_id.get(uid, {})
+                art_spec = _pick_primary_artifact(item, mode)
+                art_id = str(art_spec.get("id") or "primary")
+                expected_filename = str(art_spec.get("filename") or f"{art_id}{media_ext}")
+                _safe_child_path(unit_raw_dir, expected_filename, label="artifact filename")
+                _ensure_within(raw_batch_dir, f"{uid}{media_ext}")
+                _ensure_within(raw_batch_dir, f"{uid}.meta.json")
+
             session_name = _sanitize_session_name(run_id, script_id)
 
             cmd = [
