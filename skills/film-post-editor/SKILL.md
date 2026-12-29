@@ -24,7 +24,7 @@ description: Use when assembling locked video shots and audio tracks into final 
 3. **LUT 统一调色（`lut_path`）**：
    - 从所属场次 `group.spec_pro.color_grade_lut` 继承或指定项目内受信任 `.cube` 路径写入 `lut_path`（如 `"luts/luxury_dark.cube"`），严禁越界引用 `<project-dir>` 之外的绝对路径；默认配合轻量混色强度（如 `lut_intensity: 0.85`）防止暗部死黑。
 4. **响度归一化（Loudness Normalization）**：
-   - 成片母带默认执行 **`target_lufs: -14`**（网络商业广告通用标准，真峰值 `-1.0 dBTP`）；若由 `film-sound-designer` 明确标记为口播主导模式，则对齐其指定的 `-16 LUFS`。
+   - 成片母带默认执行 **`target_lufs: -14`**（网络商业广告通用标准，真峰值 `-1.5 dBTP`，与 `local_ffmpeg` 的 `TP=-1.5` 对齐）；若由 `film-sound-designer` 明确标记为口播主导模式，则对齐其指定的 `-16 LUFS`。
 
 ## 品牌图文安全区烧录规则（`ext.commercial.overlay`）
 
@@ -43,7 +43,7 @@ description: Use when assembling locked video shots and audio tracks into final 
 | 受众层 | 字段 | 写作要求 |
 | :--- | :--- | :--- |
 | **对外零门槛（Gate 4）** | `summary_plain` | 用纯大白话中文说明成片总时长、剪辑节奏、字幕与 Logo 展示位置；**禁止**出现 `local_ffmpeg`、`media_compose`、`J-cut`、`L-cut`、`lut_path`、`LUFS`、`deliverable_id` 等术语 |
-| **对内专业规格** | `spec_pro` | 完整声明 `capability: "media_compose"`、`adapter: "local_ffmpeg"`、`deliverable_id`、时间轴片段（含 `J-cut`/`L-cut` 偏移）、`lut_path`、`target_lufs` 与 `ext.commercial.overlay` 烧录绑定 |
+| **对内专业规格** | `spec_pro` | 完整声明 `capability: "media_compose"`、`preferred_adapter: "local_ffmpeg"`、`inputs`（`clips`、`audio_track`、`lut_path`）、`params`（`target_lufs` 与 `overlays[]`）以及单元顶层 `deliverable_id` 与 `ext.commercial.overlay` 烧录绑定 |
 
 ## Structured Change Proposal 交接模板
 
@@ -73,6 +73,7 @@ description: Use when assembling locked video shots and audio tracks into final 
         "group_id": "sc_01",
         "order": 1,
         "stage_id": "post_delivery",
+        "deliverable_id": "main_16x9_15s",
         "status": "pending",
         "current_revision": 0,
         "summary_plain": "【成片总装 · 15秒】把已定稿的动态镜头按节奏剪辑连贯，统一高级暗黑电影色调，在底部留白处加上清晰标题与品牌标识",
@@ -99,6 +100,47 @@ description: Use when assembling locked video shots and audio tracks into final 
           "capability": "media_compose",
           "preferred_adapter": "local_ffmpeg",
           "deliverable_id": "main_16x9_15s",
+          "inputs": {
+            "clips": [
+              "outputs/shot_01_vid/v001/primary.mp4",
+              "outputs/shot_02_vid/v001/primary.mp4",
+              "outputs/shot_03_vid/v001/primary.mp4"
+            ],
+            "audio_track": "audio/master_mix.wav",
+            "lut_path": "luts/luxury_dark.cube"
+          },
+          "params": {
+            "target_lufs": -14.0,
+            "overlays": [
+              {
+                "shot_unit_id": "shot_01_vid",
+                "headline": "FORGED IN TITANIUM",
+                "subline": "42g Aerospace Unibody",
+                "logo_path": "refs/brand_logo.png",
+                "position": "bottom_center",
+                "in_sec": 0.6,
+                "out_sec": 2.6
+              },
+              {
+                "shot_unit_id": "shot_02_vid",
+                "headline": "SAPPHIRE PRECISION",
+                "subline": "100m Water Resistant",
+                "logo_path": "refs/brand_logo.png",
+                "position": "top_right",
+                "in_sec": 3.4,
+                "out_sec": 7.2
+              },
+              {
+                "shot_unit_id": "shot_03_vid",
+                "headline": "CHRONOS M3",
+                "subline": "Available Worldwide",
+                "logo_path": "refs/brand_logo.png",
+                "position": "bottom_center",
+                "in_sec": 10.5,
+                "out_sec": 14.5
+              }
+            ]
+          },
           "output_format": {
             "container": "mp4",
             "video_codec": "libx264",
@@ -106,13 +148,9 @@ description: Use when assembling locked video shots and audio tracks into final 
             "fps": 24,
             "resolution": "1280x720"
           },
-          "color_grading": {
-            "lut_path": "luts/luxury_dark.cube",
-            "intensity": 0.85
-          },
           "audio_mastering": {
-            "target_lufs": -14,
-            "true_peak_dbtp": -1.0
+            "target_lufs": -14.0,
+            "true_peak_dbtp": -1.5
           },
           "timeline": [
             {
@@ -148,23 +186,7 @@ description: Use when assembling locked video shots and audio tracks into final 
               },
               "overlay_source": "ext.commercial.overlay"
             }
-          ],
-          "overlay_burn_in": {
-            "source_field": "ext.commercial.overlay",
-            "safe_margin_pct": 7,
-            "fade_sec": 0.25,
-            "resolved_overlays": [
-              {
-                "unit_id": "shot_01_vid",
-                "headline": "FORGED IN TITANIUM",
-                "subline": "42g Aerospace Unibody",
-                "logo_ref_id": "ref_brand_logo",
-                "position": "bottom_center",
-                "in_sec": 0.6,
-                "out_sec": 2.6
-              }
-            ]
-          }
+          ]
         },
         "artifacts": [],
         "lineage": {},

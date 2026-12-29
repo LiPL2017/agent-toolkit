@@ -598,3 +598,49 @@ def test_validator_checks_single_image_edit_inputs(tmp_path: Path) -> None:
     assert "u_edit_empty_image" in joined
     assert "u_edit_ref_image" in joined
     assert "u_edit_ref_images" in joined
+
+
+def test_validator_rejects_unhashable_eyeline_and_axis_side_without_type_error(
+    tmp_path: Path,
+) -> None:
+    """eyeline_direction 与 screen_axis_side 传入 list/dict 时应返回错误消息而非抛出 TypeError。"""
+    import contract
+
+    project_dir, project = _init_narrative_project(tmp_path, "unhashable_narrative")
+    contract.commit_proposal(
+        project_dir,
+        {
+            "scope": "project",
+            "base_project_revision": project["project_revision"],
+            "changes": {
+                "units": [
+                    _make_narrative_unit(
+                        "u_eye_list",
+                        order=1,
+                        narrative={"eyeline_direction": ["left"]},
+                    ),
+                    _make_narrative_unit(
+                        "u_eye_dict",
+                        order=2,
+                        narrative={"eyeline_direction": {"dir": "right"}},
+                    ),
+                    _make_narrative_unit(
+                        "u_axis_list",
+                        order=3,
+                        narrative={"screen_axis_side": ["A"]},
+                    ),
+                    _make_narrative_unit(
+                        "u_axis_dict",
+                        order=4,
+                        narrative={"screen_axis_side": {"side": "B"}},
+                    ),
+                ]
+            },
+            "summary_plain": "写入不可哈希类型的视线与轴线字段用于健壮性测试",
+        },
+    )
+
+    errors = contract.validate_project(project_dir, studio_root=REPO_ROOT)
+    joined = "\n".join(errors)
+    for uid in ("u_eye_list", "u_eye_dict", "u_axis_list", "u_axis_dict"):
+        assert uid in joined, f"不可哈希字段单元 {uid} 应返回校验错误: {errors!r}"

@@ -524,3 +524,40 @@ def test_film_previs_layout_skill_frontmatter_and_json_contract() -> None:
             assert isinstance(obj.get("base_project_revision"), int)
             assert isinstance(obj.get("changes"), dict)
             assert isinstance(obj.get("summary_plain"), str) and obj["summary_plain"]
+
+
+@pytest.mark.parametrize("bad_resolution", ["--keep", "32x32", "invalid", "1280x32", "63x63"])
+def test_rejects_invalid_resolution_format(tmp_path: Path, bad_resolution: str) -> None:
+    """拒绝非法 resolution 格式、过小分辨率及前导 '-' 注入参数。"""
+    from adapters.base import AdapterError
+    from adapters.colab_blender import ColabBlenderAdapter
+
+    proj_dir = _seed_previs_project(tmp_path)
+    run_dir = proj_dir / "work" / "runs" / "run_0008"
+    adapter = ColabBlenderAdapter(studio_root=REPO_ROOT)
+    item = _make_previs_item(params={"resolution": bad_resolution})
+    with pytest.raises(AdapterError):
+        adapter.prepare_batch(proj_dir, run_dir, [item], {})
+
+
+@pytest.mark.parametrize("reserved_name", ["raw.meta.json", "RAW.META.JSON", "./raw.meta.json"])
+def test_rejects_reserved_raw_meta_filename(tmp_path: Path, reserved_name: str) -> None:
+    """预期产物文件名不得使用保留元数据文件名 raw.meta.json（大小写不敏感）。"""
+    from adapters.base import AdapterError
+    from adapters.colab_blender import ColabBlenderAdapter
+
+    proj_dir = _seed_previs_project(tmp_path)
+    run_dir = proj_dir / "work" / "runs" / "run_0009"
+    adapter = ColabBlenderAdapter(studio_root=REPO_ROOT)
+    item = _make_previs_item(
+        expected_artifacts=[
+            {
+                "id": "animatic",
+                "role": "primary",
+                "filename": reserved_name,
+                "media_type": "video/mp4",
+            }
+        ]
+    )
+    with pytest.raises(AdapterError):
+        adapter.prepare_batch(proj_dir, run_dir, [item], {})

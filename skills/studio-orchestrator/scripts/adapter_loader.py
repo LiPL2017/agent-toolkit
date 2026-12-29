@@ -433,18 +433,19 @@ def _extract_input_paths(inputs: Any, unit_id: str, out: list[str]) -> None:
 
 
 def _validate_unit_inputs(project_dir: Path, unit: dict[str, Any]) -> None:
-    """校验单元引用的全部输入路径位于项目内且文件真实存在。"""
+    """校验单元引用的全部输入路径位于项目内且文件或目录真实存在。"""
     unit_id = str(unit.get("id", "<unknown>"))
     spec_pro = unit.get("spec_pro") or {}
     if "inputs" not in spec_pro:
         return
     raw_paths: list[str] = []
     _extract_input_paths(spec_pro.get("inputs"), unit_id, raw_paths)
+    proj_resolved = Path(project_dir).expanduser().resolve()
     for raw_path in raw_paths:
         resolved = ensure_within(project_dir, raw_path)
-        if not resolved.is_file():
+        if resolved == proj_resolved or not (resolved.is_file() or resolved.is_dir()):
             raise RunLifecycleError(
-                f"单元 {unit_id!r} 引用的输入文件不存在: {raw_path!r}"
+                f"单元 {unit_id!r} 引用的输入路径不存在或为项目根目录: {raw_path!r}"
             )
 
 
@@ -1357,14 +1358,20 @@ def sync_run(
                     (a for a in published_artifacts if a.get("role") == "primary"),
                     published_artifacts[0],
                 )
-                deliverable_id = str(unit.get("deliverable_id") or uid)
+                raw_deliv_id = unit.get("deliverable_id")
+                deliverable_id = (
+                    raw_deliv_id.strip()
+                    if isinstance(raw_deliv_id, str) and raw_deliv_id.strip()
+                    else uid
+                )
                 safe_proj = _safe_slug_segment(
                     str(project.get("project_name") or "project"), "project"
                 )
                 safe_deliv = _safe_slug_segment(deliverable_id, "deliverable")
                 ext = Path(primary_art["path"]).suffix or ".bin"
                 deliv_filename = f"{safe_proj}_{safe_deliv}_v{target_rev:03d}{ext}"
-                dst_deliv = ensure_within(proj_dir / "deliverables", deliv_filename)
+                deliv_dir = ensure_within(proj_dir, "deliverables")
+                dst_deliv = ensure_within(deliv_dir, deliv_filename)
                 _atomic_copy_file(proj_dir / primary_art["path"], dst_deliv)
 
                 deliverable_entry = {

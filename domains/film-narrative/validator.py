@@ -100,14 +100,14 @@ def _check_narrative_ext(
         return None
 
     eyeline = narrative.get("eyeline_direction")
-    if eyeline is not None and eyeline not in _VALID_EYELINES:
+    if eyeline is not None and (not isinstance(eyeline, str) or eyeline not in _VALID_EYELINES):
         errors.append(
             f"单元 {unit_id!r} 的 ext.narrative.eyeline_direction 非法: {eyeline!r} "
             f"（合法值：{sorted(_VALID_EYELINES)}）"
         )
 
     axis_side = narrative.get("screen_axis_side")
-    if axis_side is not None and axis_side not in _VALID_AXIS_SIDES:
+    if axis_side is not None and (not isinstance(axis_side, str) or axis_side not in _VALID_AXIS_SIDES):
         errors.append(
             f"单元 {unit_id!r} 的 ext.narrative.screen_axis_side 非法: {axis_side!r} "
             f"（合法值：{sorted(_VALID_AXIS_SIDES)}）"
@@ -162,7 +162,11 @@ def _check_axis_continuity(
             _, _, curr_id, curr_narrative = ordered[idx]
             prev_side = prev_narrative.get("screen_axis_side")
             curr_side = curr_narrative.get("screen_axis_side")
-            if (prev_side, curr_side) not in _CROSS_AXIS_PAIRS:
+            if (
+                not isinstance(prev_side, str)
+                or not isinstance(curr_side, str)
+                or (prev_side, curr_side) not in _CROSS_AXIS_PAIRS
+            ):
                 continue
             if curr_narrative.get("axis_crossing_motivated") is not True:
                 errors.append(

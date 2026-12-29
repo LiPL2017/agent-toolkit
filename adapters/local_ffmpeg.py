@@ -152,11 +152,12 @@ def _escape_filter_value(value: str) -> str:
         raise AdapterError("filter 文本包含非法空字节 \\x00")
     # 换行统一替换为空格，避免破坏单行 filtergraph 参数结构
     sanitized = value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-    # 必须最先转义反斜杠，以免二次转义后续生成的转义前缀
+    # 必须最先转义反斜杠，以免二次转义后续生成的转义前缀；
+    # 单引号包裹场景下将 ' 替换为 '\'' 以匹配 FFmpeg av_get_token 规则
     return (
         sanitized.replace("\\", "\\\\")
         .replace(":", "\\:")
-        .replace("'", "\\'")
+        .replace("'", "'\\''")
         .replace(",", "\\,")
         .replace(";", "\\;")
         .replace("[", "\\[")
@@ -385,6 +386,8 @@ def _compile_unit_command(
     artifact_id = str(art_spec.get("id") or "primary")
     primary_filename = str(art_spec.get("filename") or f"{artifact_id}.mp4")
     output_path = _safe_child_path(unit_raw_dir, primary_filename, label="artifact filename")
+    if output_path.parent == unit_raw_dir.resolve() and output_path.name.lower() == "raw.meta.json":
+        raise AdapterError(f"产物文件名不得使用保留文件名: {primary_filename!r}")
 
     spec_pro = item.get("spec_pro")
     if not isinstance(spec_pro, dict):
@@ -474,7 +477,7 @@ def _compile_unit_command(
             next_v = f"[v{step}]"
             video_filters.append(
                 f"{current_v}drawtext=text='{escaped_headline}':{head_pos}"
-                f":fontsize=42:fontcolor=white{enable_clause}{next_v}"
+                f":fontsize=42:fontcolor=white{enable_clause}:expansion=none{next_v}"
             )
             current_v = next_v
             step += 1
@@ -485,7 +488,7 @@ def _compile_unit_command(
             next_v = f"[v{step}]"
             video_filters.append(
                 f"{current_v}drawtext=text='{escaped_subline}':{sub_pos}"
-                f":fontsize=26:fontcolor=white@0.88{enable_clause}{next_v}"
+                f":fontsize=26:fontcolor=white@0.88{enable_clause}:expansion=none{next_v}"
             )
             current_v = next_v
             step += 1
@@ -583,6 +586,7 @@ class LocalFfmpegAdapter(BaseAdapter):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=timeout,
         )

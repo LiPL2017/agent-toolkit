@@ -718,14 +718,16 @@ def test_m3_film_narrative_continuity_and_colab_blender_previs_handoff(
     )
     assert validate_project(proj_dir, studio_root=REPO_ROOT) == []
 
-    # 2. 构造 3d_previs 单元并经 colab_blender 付费授权流程发布 4 个预演产物
+    # 2. 构造 3d_previs 单元（含目录型 assets_dir）并经 colab_blender 付费授权流程发布 4 个预演产物
     (proj_dir / "scene.py").write_text("def build_scene():\n    pass\n", encoding="utf-8")
+    assets_dir = proj_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    (assets_dir / "cafe_table.glb").write_bytes(b"glTF\x02\x00\x00\x00dummy")
     (proj_dir / "previs.json").write_text(
         json.dumps({"resolution": "1280x720", "fps": 24, "frames": 72}, indent=2),
         encoding="utf-8",
     )
 
-    # 注：暂不在 spec_pro.inputs 传入目录型 assets_dir，因 adapter_loader._validate_unit_inputs 仅接受普通文件
     previs_unit = _make_base_unit(
         "previs_01",
         stage_id="keyframe_production",
@@ -734,7 +736,7 @@ def test_m3_film_narrative_continuity_and_colab_blender_previs_handoff(
         capability="3d_previs",
         prompt="3d blocking previs for cafe tracking shot",
         summary_plain="3D 灰模机位预演",
-        inputs={"scene": "scene.py", "config": "previs.json"},
+        inputs={"scene": "scene.py", "assets_dir": "assets", "config": "previs.json"},
         params={"shot": "previs_01", "fps": 24, "frames": 72},
     )
     previs_unit["status"] = "pending"
@@ -818,6 +820,7 @@ def test_m3_film_narrative_continuity_and_colab_blender_previs_handoff(
     exec_res = execute_run(proj_dir, manifest["run_id"], studio_root=REPO_ROOT)
     assert exec_res["status"] == "succeeded"
     assert len(captured_blender_cmds) == 1
+    assert "--assets-dir" in captured_blender_cmds[0]
     assert "--no-fallback" in captured_blender_cmds[0]
     assert "--high-mem" not in captured_blender_cmds[0]
 
@@ -864,3 +867,25 @@ def test_m3_film_narrative_continuity_and_colab_blender_previs_handoff(
         proj_dir, project_ff_changed, bible_after, vid_after
     )
     assert dep_hash_ff_changed != dep_hash_before
+
+
+@pytest.mark.parametrize("bad_input_path", ["missing_dir", ".", ""])
+def test_m3_validate_unit_inputs_rejects_missing_and_project_root(
+    tmp_path: Path, bad_input_path: str
+) -> None:
+    """_validate_unit_inputs 应拒绝缺失路径、项目根目录 '.' 及空字符串 ''。"""
+    from adapter_loader import _validate_unit_inputs
+    from studio_paths import StudioError
+
+    proj_dir = tmp_path / "inputs_guard"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    unit = _make_base_unit(
+        "previs_bad",
+        stage_id="keyframe_production",
+        capability="3d_previs",
+        prompt="invalid input path check",
+        summary_plain="输入路径边界校验",
+        inputs={"assets_dir": bad_input_path},
+    )
+    with pytest.raises(StudioError):
+        _validate_unit_inputs(proj_dir, unit)

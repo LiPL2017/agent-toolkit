@@ -379,3 +379,49 @@ def test_validator_rejects_invalid_single_side_overlay_times(tmp_path: Path) -> 
         "u_out_nan",
     ):
         assert bad_id in joined, f"非法单边值 {bad_id} 应被拦截: {errors!r}"
+
+
+def test_sync_run_whitespace_deliverable_id_falls_back_to_unit_id(
+    tmp_path: Path,
+) -> None:
+    """纯空白 deliverable_id 应回退至单元 uid，避免产生空标识或异常文件名。"""
+    import adapter_loader
+    import contract
+    from studio_paths import atomic_write_json, read_json
+
+    proj_dir = tmp_path / "ws_deliv_proj"
+    project, bible = contract.init_project(
+        proj_dir,
+        project_name="ws_demo",
+        domain_id="film-commercial",
+        studio_root=REPO_ROOT,
+        default_adapter="mock_media",
+    )
+    unit = _make_unit(
+        "fallback_cut",
+        stage_id="post_delivery",
+        status="pending",
+        capability="media_compose",
+        prompt="assemble commercial cut",
+        summary_plain="纯空白 deliverable_id 回退测试",
+        deliverable_id="   \t  ",
+    )
+    project["units"] = [unit]
+    project["current_stage_id"] = "post_delivery"
+    atomic_write_json(proj_dir / "project.json", project)
+    atomic_write_json(proj_dir / "assets_bible.json", bible)
+
+    manifest = adapter_loader.compile_run(
+        proj_dir, stage_id="post_delivery", studio_root=REPO_ROOT
+    )
+    adapter_loader.execute_run(proj_dir, manifest["run_id"], studio_root=REPO_ROOT)
+    sync_res = adapter_loader.sync_run(
+        proj_dir, manifest["run_id"], studio_root=REPO_ROOT
+    )
+    assert sync_res["published"] == ["fallback_cut"]
+
+    updated = read_json(proj_dir / "project.json")
+    assert len(updated["deliverables"]) == 1
+    assert updated["deliverables"][0]["id"] == "fallback_cut"
+    assert updated["deliverables"][0]["path"] == "deliverables/ws_demo_fallback_cut_v001.mp4"
+    assert (proj_dir / updated["deliverables"][0]["path"]).is_file()

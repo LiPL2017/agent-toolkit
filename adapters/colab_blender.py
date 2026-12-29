@@ -29,6 +29,11 @@ from .base import AdapterError, BaseAdapter
 
 _ALLOWED_GPUS: frozenset[str] = frozenset({"l4", "a100"})
 _DEFAULT_GPU = "l4"
+_RESOLUTION_PRESETS: frozenset[str] = frozenset(
+    {"16:9", "9:16", "1:1", "4:3", "2.39:1", "720p", "1080p"}
+)
+_RESOLUTION_DIM_RE = re.compile(r"^(\d+)[xX](\d+)$")
+_MIN_RESOLUTION_DIM = 64
 _SESSION_SANITIZE_RE = re.compile(r"[^a-z0-9-]+")
 _GRID_LAYOUT_RE = re.compile(r"^\d+[xX]\d+$")
 _MAX_ERROR_TAIL_LEN = 400
@@ -264,6 +269,18 @@ def _validate_passthrough_params(
         cleaned_res = resolution.strip()
         if any(ch in cleaned_res for ch in ("\r", "\n", "\x00")):
             raise AdapterError(f"参数 resolution 包含非法控制字符: {resolution!r}")
+        lower_res = cleaned_res.lower()
+        if lower_res not in _RESOLUTION_PRESETS:
+            dim_match = _RESOLUTION_DIM_RE.fullmatch(cleaned_res)
+            if not dim_match:
+                raise AdapterError(
+                    f"参数 resolution 格式非法（仅允许预设 {sorted(_RESOLUTION_PRESETS)} 或 WxH）: {resolution!r}"
+                )
+            width, height = int(dim_match.group(1)), int(dim_match.group(2))
+            if width < _MIN_RESOLUTION_DIM or height < _MIN_RESOLUTION_DIM:
+                raise AdapterError(
+                    f"参数 resolution 分辨率过小（宽高须 >= {_MIN_RESOLUTION_DIM}）: {resolution!r}"
+                )
         resolved["resolution"] = cleaned_res
 
     for int_key in ("fps", "frames", "samples"):
@@ -408,9 +425,12 @@ def _resolve_unit_plan(
     shot_output_dir = _ensure_within(proj_dir, Path("outputs") / shot)
 
     expected_artifacts = _resolve_expected_artifacts(item)
+    unit_raw_resolved = unit_raw_dir.resolve()
     for art in expected_artifacts:
         _safe_child_path(shot_output_dir, art["filename"], label="artifact filename")
-        _safe_child_path(unit_raw_dir, art["filename"], label="artifact filename")
+        dst_path = _safe_child_path(unit_raw_dir, art["filename"], label="artifact filename")
+        if dst_path.parent == unit_raw_resolved and dst_path.name.lower() == "raw.meta.json":
+            raise AdapterError(f"产物文件名不得使用保留文件名: {art['filename']!r}")
 
     passthrough = _validate_passthrough_params(params, item_opts, batch_opts)
     session = _sanitize_session_name(run_id, unit_id)
@@ -497,6 +517,7 @@ class ColabBlenderAdapter(BaseAdapter):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=timeout,
         )

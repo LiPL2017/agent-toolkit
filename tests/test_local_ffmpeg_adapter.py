@@ -323,7 +323,7 @@ def test_dry_run_single_clip_full_filtergraph_and_escaping(
     expected_lut_escaped = (
         lut_posix.replace("\\", "\\\\")
         .replace(":", "\\:")
-        .replace("'", "\\'")
+        .replace("'", "'\\''")
         .replace(",", "\\,")
         .replace(";", "\\;")
         .replace("[", "\\[")
@@ -333,11 +333,12 @@ def test_dry_run_single_clip_full_filtergraph_and_escaping(
     if len(lut_posix) >= 2 and lut_posix[1] == ":":
         assert f"{lut_posix[0]}\\:/" in fg
 
-    # 文本特殊字符必须全部转义，换行转空格
-    assert "A\\:B\\,C\\;D\\[E\\]\\'F\\'\\\\G Line2" in fg
+    # 文本特殊字符必须全部转义（单引号按 av_get_token 规则转为 '\''），换行转空格
+    assert "A\\:B\\,C\\;D\\[E\\]'\\''F'\\''\\\\G Line2" in fg
     assert "Sub\\: 100%" in fg
     assert "fontsize=42:fontcolor=white" in fg
     assert "fontsize=26:fontcolor=white@0.88" in fg
+    assert fg.count(":expansion=none") == 2
     assert "enable='between(t,1.5,4)'" in fg
     assert "[2:v]overlay=" in fg
     assert "[1:a]loudnorm=I=-16.5:TP=-1.5:LRA=11[aout]" in fg
@@ -542,3 +543,28 @@ def test_execute_batch_ignores_tampered_ffmpeg_plan(
     res = adapter.execute_batch(proj_dir, run_dir, manifest, dry_run=True)
     assert res["commands"][0][0] == "ffmpeg"
     assert "evil_bin" not in res["commands"][0]
+
+
+@pytest.mark.parametrize("reserved_name", ["raw.meta.json", "RAW.META.JSON", "./raw.meta.json"])
+def test_rejects_reserved_raw_meta_filename(tmp_path: Path, reserved_name: str) -> None:
+    """预期产物文件名不得使用保留元数据文件名 raw.meta.json（大小写不敏感）。"""
+    from adapters.base import AdapterError
+    from adapters.local_ffmpeg import LocalFfmpegAdapter
+
+    proj_dir = tmp_path / "proj"
+    assets = _seed_media_files(proj_dir)
+    run_dir = proj_dir / "work" / "runs" / "run_0001"
+    adapter = LocalFfmpegAdapter()
+    item = _make_compose_item(
+        inputs={"clips": [assets["clip1"]]},
+        expected_artifacts=[
+            {
+                "id": "primary",
+                "role": "primary",
+                "filename": reserved_name,
+                "media_type": "video/mp4",
+            }
+        ],
+    )
+    with pytest.raises(AdapterError):
+        adapter.prepare_batch(proj_dir, run_dir, [item], {})
