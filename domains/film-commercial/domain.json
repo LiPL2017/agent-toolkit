@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.0",
+  "domain_id": "film-commercial",
+  "display_name": "产品广告短片",
+  "description": "面向产品卖点呈现的电影级广告制作管线，支持零门槛参考图输入与单镜精准返工（M1 离线 Mock 验证版）。",
+  "unit_label": "镜头",
+  "group_label": "场次",
+  "default_engine_profiles": {
+    "image_generation": {
+      "adapter": "mock_media",
+      "alternatives": ["direct_model", "colab_media"],
+      "options": {
+        "aspect_ratio": "16:9",
+        "resolution": "1280x720"
+      }
+    },
+    "single_image_edit": {
+      "adapter": "mock_media",
+      "alternatives": ["direct_model", "colab_media"],
+      "options": {
+        "aspect_ratio": "16:9",
+        "resolution": "1280x720"
+      }
+    }
+  },
+  "stages": [
+    {
+      "id": "intake",
+      "title_plain": "需求与参考素材收集",
+      "kind": "intake",
+      "skills": ["studio-orchestrator"],
+      "ui_widget": "intake_upload",
+      "gate": null
+    },
+    {
+      "id": "plan",
+      "title_plain": "创意方案与分镜规划",
+      "kind": "plan",
+      "skills": ["studio-orchestrator"],
+      "ui_widget": "plan_cards",
+      "gate": {
+        "id": "gate_1_plan",
+        "title_plain": "方案确认（尚未产生生成费用）",
+        "gate_kind": "plan_approval",
+        "blocking": true
+      }
+    },
+    {
+      "id": "keyframe_production",
+      "title_plain": "画面定稿（母版首帧生成）",
+      "kind": "unit_production",
+      "skills": ["studio-orchestrator"],
+      "supported_capabilities": ["image_generation", "single_image_edit"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 2,
+        "rules": [
+          "universal_artifact_free",
+          "commercial_product_fidelity",
+          "commercial_no_rendered_small_text",
+          "commercial_overlay_safe_space"
+        ]
+      },
+      "ui_widget": "gallery_review",
+      "gate": {
+        "id": "gate_2_keyframes",
+        "title_plain": "画面逐镜验收与锁版",
+        "gate_kind": "artifact_lock",
+        "blocking": true
+      }
+    },
+    {
+      "id": "video_production",
+      "title_plain": "动态镜头生成（后续阶段占位）",
+      "kind": "unit_production",
+      "status_hint": "planned",
+      "skills": ["film-motion-director"],
+      "supported_capabilities": ["video_generation"],
+      "ui_widget": "gallery_review",
+      "gate": {
+        "id": "gate_3_videos",
+        "title_plain": "动态镜头验收",
+        "gate_kind": "artifact_lock",
+        "blocking": true
+      }
+    },
+    {
+      "id": "post_delivery",
+      "title_plain": "配音、剪辑与品牌图文合成（后续阶段占位）",
+      "kind": "assemble",
+      "status_hint": "planned",
+      "skills": ["film-sound-designer", "film-post-editor"],
+      "supported_capabilities": ["media_compose"],
+      "ui_widget": "delivery_view",
+      "gate": {
+        "id": "gate_4_final",
+        "title_plain": "成片终审交付",
+        "gate_kind": "delivery_accept",
+        "blocking": true
+      }
+    }
+  ]
+}
