@@ -83,6 +83,7 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
       {
         "id": "faction_ironclad",
         "order": 1,
+        "title_plain": "铁卫前哨阵营",
         "summary_plain": "铁卫前哨阵营：重工业机械风角色与配套能源道具组",
         "spec_pro": {
           "art_bible_ref": "global_style",

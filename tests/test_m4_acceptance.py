@@ -89,19 +89,19 @@ def _http_get(port: int, path: str) -> tuple[int, str, bytes]:
 
 
 def _pack_3d_artifacts() -> list[dict[str, str]]:
-    """返回符合 game-asset-3d 校验与画廊预览要求的 5 项 3D 多产物契约。"""
+    """返回符合 game-asset-3d 校验与画廊首位预览要求的 5 项 3D 多产物契约。"""
     return [
-        {
-            "id": "primary",
-            "role": "primary",
-            "filename": "mesh.glb",
-            "media_type": "model/gltf-binary",
-        },
         {
             "id": "preview",
             "role": "preview",
             "filename": "preview.png",
             "media_type": "image/png",
+        },
+        {
+            "id": "primary",
+            "role": "primary",
+            "filename": "mesh.glb",
+            "media_type": "model/gltf-binary",
         },
         {
             "id": "albedo",
@@ -580,6 +580,8 @@ def test_m4_game_asset_3d_full_6_stage_pipeline_and_web_preview(
         assert http_state["domain"]["group_label"] == "阵营/关卡"
 
         http_drone_3d = next(u for u in http_state["units"] if u["id"] == "drone_3d")
+        assert http_drone_3d["artifacts"][0]["role"] == "preview"
+        assert http_drone_3d["artifacts"][0]["media_type"] == "image/png"
         drone_arts_by_id = {a["id"]: a for a in http_drone_3d["artifacts"]}
         assert drone_arts_by_id["preview"]["media_type"] == "image/png"
         assert (

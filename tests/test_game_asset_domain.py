@@ -609,6 +609,43 @@ def test_validator_blocks_3d_pack_missing_preview_or_mesh(
     )
 
 
+def test_validator_blocks_3d_pack_when_mesh_precedes_preview(tmp_path: Path) -> None:
+    """asset_3d_pack 将 mesh.glb 置于 preview.png 之前时必须拦截（gallery_review 仅内联渲染索引 0）。"""
+    import contract
+
+    project_dir, project = _init_game_project(tmp_path, "mesh_before_preview")
+    _commit_units(
+        project_dir,
+        project,
+        [
+            _make_game_unit(
+                "u_pack_order",
+                stage_id="asset_3d_pack",
+                capability="3d_asset_pack",
+                include_expected_artifacts=True,
+                expected_artifacts=[
+                    {
+                        "id": "primary",
+                        "role": "primary",
+                        "filename": "mesh.glb",
+                        "media_type": "model/gltf-binary",
+                    },
+                    {
+                        "id": "preview",
+                        "role": "preview",
+                        "filename": "preview.png",
+                        "media_type": "image/png",
+                    },
+                ],
+            )
+        ],
+    )
+    errors = contract.validate_project(project_dir, studio_root=REPO_ROOT)
+    assert any("expected_artifacts[0]" in err and "gallery_review" in err for err in errors), (
+        f"期望拦截索引 0 非预览图并提示 gallery_review，实际 errors={errors}"
+    )
+
+
 @pytest.mark.parametrize(
     ("inputs", "expected_keyword"),
     [

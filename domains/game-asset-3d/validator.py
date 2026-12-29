@@ -160,6 +160,19 @@ def _check_asset_3d_pack_artifacts(
         )
         return
 
+    # 零改动的 gallery_review 面板默认将第 0 项产物作为内联预览图渲染
+    first_item = expected_artifacts[0]
+    if not isinstance(first_item, dict) or not (
+        first_item.get("role") == "preview"
+        and isinstance(first_item.get("media_type"), str)
+        and first_item["media_type"].startswith("image/")
+    ):
+        errors.append(
+            f"单元 {unit_id!r}（stage_id='asset_3d_pack'）的 expected_artifacts[0] 必须是预览图"
+            "（role='preview' 且 media_type 以 'image/' 开头），"
+            "因为未改动的 gallery_review 面板默认将索引 0 作为内联预览图渲染"
+        )
+
     has_preview = False
     has_mesh = False
     for item_idx, item in enumerate(expected_artifacts):

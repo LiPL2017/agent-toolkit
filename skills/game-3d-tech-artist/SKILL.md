@@ -36,13 +36,13 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 ## 多产物契约与跨阶段依赖强制规范
 
 - **`asset_3d_pack` 双核心产物规范（`expected_artifacts`）**：
-  通用微内核 Web 面板的 `gallery_review` 视图采用零插件原生预览，**必须**在每个 `asset_3d_pack` 单元的 `expected_artifacts` 中同时声明以下两个核心产物（缺一不可）：
-  1. **审阅预览图（`role: "preview"`）**：`filename: "preview.png"`、`media_type: "image/png"`，确保非技术用户在 `gallery_review` 页面可直接肉眼验收三维造型、角度轮廓与 PBR 材质效果；
-  2. **三维网格文件（`role: "mesh"`）**：`filename: "mesh.glb"`、`media_type: "model/gltf-binary"`，提供标准二进制 glTF 资产供下载与下游打包；
+  通用微内核 Web 面板的 `gallery_review` 视图采用零插件原生预览且**默认将索引 `0` 作为内联预览图渲染**，因此**必须**在每个 `asset_3d_pack` 单元的 `expected_artifacts` 中同时声明以下两个核心产物，并严格遵守顺序（缺一不可）：
+  1. **审阅预览图（`role: "preview"`，必须位于索引 `0`）**：`filename: "preview.png"`、`media_type: "image/png"`，确保未改动的 `gallery_review` 面板直接将第 `0` 项内联渲染为预览图，方便非技术用户肉眼验收三维造型、角度轮廓与 PBR 材质效果；
+  2. **三维网格文件（`role: "mesh"` 或 `"primary"`，排在预览图之后）**：`filename: "mesh.glb"`、`media_type: "model/gltf-binary"`，提供标准二进制 glTF 资产供下载与下游打包；
   3. 如有需要，可附加 `textures`（贴图清单/打包文件）等衍生条目。
 - **强制显式跨阶段依赖（`depends_on`）**：
   - 每个 `asset_3d_pack` 单元**必须**在 `depends_on` 中显式引用上游 `turnaround_sheet` 单元（例如 `[{"unit_id": "ast_01_turnaround", "artifact_id": "primary"}]`），确保上游三视图返工时 3D 资产自动标脏；
-  - `delivery` 单元（`capability: "asset_bundle"`）**必须**在 `depends_on` 中显式引用全部待打包的 `asset_3d_pack` 单元的 `mesh` 与 `preview` 产物，并在**单元顶层**声明 `deliverable_id`（同时在 `deliverables[]` 登记交付件条目），以便 `sync` 时自动写入 `<project-dir>/deliverables/` 并提供给 `delivery_view` 下载。
+  - `delivery` 单元（`capability: "asset_bundle"`）**必须**在 `depends_on` 中显式引用全部待打包的 `asset_3d_pack` 单元的 `mesh` 与 `preview` 产物，并在**单元顶层**声明 `deliverable_id`（无需预先手写 `deliverables[]` 条目；`sync_run` 会依据顶层 `deliverable_id` 自动将产物发布至 `deliverables/` 并 upsert 登记到 `project["deliverables"]` 供 `delivery_view` 下载）。
 
 ## 双语契约规范
 
@@ -137,21 +137,13 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 
 ### 模板 B：创建 `delivery`（`asset_bundle`）终审打包单元（`scope: "project"`）
 
-必须在单元顶层声明 `deliverable_id`，在 `deliverables[]` 中登记条目，并在 `depends_on` 中引用全部上游 `asset_3d_pack` 单元（`domain.json` 默认 `asset_bundle` 的 `bundle_format` 为 `"glb"`，对应产物 `primary.glb`；若项目配置覆盖为 `"zip"`，则对应 `primary.zip` 与 `application/zip`）：
+必须在单元顶层声明 `deliverable_id` 并在 `depends_on` 中引用上游 `asset_3d_pack` 单元。**切勿在提案中预先填入悬空的 `deliverables[]` 块**：`sync_run` 会依据单元顶层 `deliverable_id` 自动将产出文件发布至 `deliverables/` 目录，并自动 upsert 到 `project["deliverables"]`（`domain.json` 默认 `asset_bundle` 的 `bundle_format` 为 `"glb"`，对应产物 `primary.glb`；若项目配置覆盖为 `"zip"`，则对应 `primary.zip` 与 `application/zip`）：
 
 ```json
 {
   "scope": "project",
   "base_project_revision": 10,
   "changes": {
-    "deliverables": [
-      {
-        "id": "ironclad_ue5_pack",
-        "title_plain": "铁卫前哨阵营 3D 资产交付包（含模型、贴图与引擎导入说明）",
-        "path": "deliverables/ironclad_outpost_ironclad_ue5_pack_v001.glb",
-        "media_type": "model/gltf-binary"
-      }
-    ],
     "units": [
       {
         "id": "deliverable_ironclad_bundle",
@@ -161,10 +153,10 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
         "deliverable_id": "ironclad_ue5_pack",
         "status": "pending",
         "current_revision": 0,
-        "summary_plain": "【最终交付打包】将已验收通过的护卫机器人与能源补给箱三维模型、贴图整理成可直接导入游戏引擎的完整资产包",
+        "summary_plain": "【最终交付打包】将已验收通过的重装护卫机器人三维模型和贴图整理成可直接导入游戏引擎的完整资产包",
         "dependencies": {
           "global_sections": ["global_style"],
-          "subjects": ["ironclad_sentinel", "supply_crate"],
+          "subjects": ["ironclad_sentinel"],
           "references": []
         },
         "depends_on": [
@@ -251,7 +243,7 @@ description: Use when planning game-asset-3d asset_3d_pack (3d_asset_pack) and d
 
 ## Red Flags — 立即停止并修正
 
-- `asset_3d_pack` 单元的 `expected_artifacts` 缺少 `preview.png`（`role: "preview"`）或 `mesh.glb`（`role: "mesh"`），导致通用画廊 `gallery_review` 无法直观审阅或无法导出网格。
+- `asset_3d_pack` 单元的 `expected_artifacts` 缺少 `preview.png`（`role: "preview"`）或 `mesh.glb`（`role: "mesh"`），或未将 `preview.png` 放在索引 `0` 首位，导致未改动的 `gallery_review` 面板无法默认内联预览或无法导出网格。
 - `delivery` 单元忘记在单元顶层声明 `deliverable_id`，或在 `depends_on` 中漏列上游 `asset_3d_pack` 单元。
 - 写出非 2 的幂次 `texture_res`（如 `1000`、`1500`）或未声明 `target_engine`（`ue5`/`unity`/`godot`/`blender`/`generic_gltf`）与 `rig_type`。
 - 直接修改 `project.json`、`assets_bible.json`、`deliverables/`，或在提案中携带 `locked` / `deps` 字段。
