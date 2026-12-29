@@ -247,8 +247,10 @@ def test_domain_packs_valid_minimal_schemas() -> None:
     assert film_stages["keyframe_production"]["critic"]["max_auto_retries"] == 2
     assert film_stages["keyframe_production"]["gate"]["id"] == "gate_2_keyframes"
     assert film_stages["keyframe_production"]["gate"]["gate_kind"] == "artifact_lock"
-    assert film_stages["video_production"]["status_hint"] == "planned"
-    assert film_stages["post_delivery"]["status_hint"] == "planned"
+    assert film_stages["video_production"].get("status_hint") != "planned"
+    assert film_stages["video_production"]["gate"]["gate_kind"] == "artifact_lock"
+    assert film_stages["post_delivery"].get("status_hint") != "planned"
+    assert film_stages["post_delivery"]["gate"]["gate_kind"] == "delivery_accept"
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["schema_version"] == "1.0"

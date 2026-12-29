@@ -282,9 +282,10 @@ def init_project(
     if validated_adapter is not None and isinstance(engine_profiles, dict):
         for profile in engine_profiles.values():
             if isinstance(profile, dict):
+                original_adapter = profile.get("adapter")
                 profile["adapter"] = validated_adapter
-                # 切换为免费离线 mock_media 时剥离远程执行模式与密钥环境变量引用，确保离线畅通
-                if validated_adapter == "mock_media":
+                # 切换为不同适配器或免费离线 mock_media 时，剥离旧的 execution_mode 与 api_key_env，防止残留如 http_api
+                if validated_adapter != original_adapter or validated_adapter == "mock_media":
                     profile.pop("execution_mode", None)
                     profile.pop("api_key_env", None)
 

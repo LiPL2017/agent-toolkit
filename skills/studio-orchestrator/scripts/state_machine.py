@@ -241,7 +241,7 @@ def reconcile_stages(
     }
     reopen_stages_for_units(project, dirty_unit_ids)
 
-    # 第三步：对活跃的 artifact_lock 阶段，若至少含 1 个单元且全部为 locked（无 stale），自动批准
+    # 第三步：对活跃的 artifact_lock / delivery_accept 阶段，若至少含 1 个单元且全部为 locked（无 stale），自动批准
     active_defs = active_stages(domain)
     active_by_id = {s["id"]: s for s in active_defs}
     for stage in project.get("stages") or []:
@@ -252,7 +252,10 @@ def reconcile_stages(
         if stage_def is None:
             continue
         gate = stage_def.get("gate")
-        if not isinstance(gate, dict) or gate.get("gate_kind") != "artifact_lock":
+        if not isinstance(gate, dict) or gate.get("gate_kind") not in (
+            "artifact_lock",
+            "delivery_accept",
+        ):
             continue
         stage_units = [u for u in units if u.get("stage_id") == stage_id]
         if stage_units and all(u.get("status") == "locked" for u in stage_units):

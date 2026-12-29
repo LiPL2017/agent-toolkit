@@ -23,6 +23,23 @@
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
       }
+    },
+    "video_generation": {
+      "adapter": "colab_media",
+      "execution_mode": "subprocess",
+      "alternatives": ["mock_media"],
+      "options": {
+        "script_id": "render_videos",
+        "gpu": "l4"
+      }
+    },
+    "media_compose": {
+      "adapter": "local_ffmpeg",
+      "execution_mode": "subprocess",
+      "alternatives": ["mock_media"],
+      "options": {
+        "target_lufs": -14.0
+      }
     }
   },
   "stages": [
@@ -73,9 +90,8 @@
     },
     {
       "id": "video_production",
-      "title_plain": "动态镜头生成（后续阶段占位）",
+      "title_plain": "动态镜头生成",
       "kind": "unit_production",
-      "status_hint": "planned",
       "skills": ["film-motion-director"],
       "supported_capabilities": ["video_generation"],
       "ui_widget": "gallery_review",
@@ -88,9 +104,8 @@
     },
     {
       "id": "post_delivery",
-      "title_plain": "配音、剪辑与品牌图文合成（后续阶段占位）",
+      "title_plain": "配音、剪辑与品牌图文合成",
       "kind": "assemble",
-      "status_hint": "planned",
       "skills": ["film-sound-designer", "film-post-editor"],
       "supported_capabilities": ["media_compose"],
       "ui_widget": "delivery_view",

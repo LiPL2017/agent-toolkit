@@ -101,12 +101,26 @@ def test_commercial_domain_json_declares_m2_skills_and_direct_model_default() ->
         assert profile["execution_mode"] == "http_api"
         assert profile["alternatives"] == ["colab_media", "mock_media"]
 
+    video_profile = domain["default_engine_profiles"]["video_generation"]
+    assert video_profile["adapter"] == "colab_media"
+    assert video_profile["execution_mode"] == "subprocess"
+    assert video_profile["alternatives"] == ["mock_media"]
+    assert video_profile["options"] == {"script_id": "render_videos", "gpu": "l4"}
+
+    compose_profile = domain["default_engine_profiles"]["media_compose"]
+    assert compose_profile["adapter"] == "local_ffmpeg"
+    assert compose_profile["execution_mode"] == "subprocess"
+    assert compose_profile["alternatives"] == ["mock_media"]
+    assert compose_profile["options"] == {"target_lufs": -14.0}
+
     stages = {stage["id"]: stage for stage in domain["stages"]}
     assert stages["intake"]["skills"] == ["film-commercial-director", "film-art-director"]
     assert stages["plan"]["skills"] == ["film-commercial-director", "film-art-director"]
     assert stages["keyframe_production"]["skills"] == ["film-cinematographer"]
-    assert stages["video_production"]["status_hint"] == "planned"
-    assert stages["post_delivery"]["status_hint"] == "planned"
+    assert stages["video_production"].get("status_hint") != "planned"
+    assert stages["video_production"]["skills"] == ["film-motion-director"]
+    assert stages["post_delivery"].get("status_hint") != "planned"
+    assert stages["post_delivery"]["skills"] == ["film-sound-designer", "film-post-editor"]
 
 
 def test_validator_rejects_prompt_requesting_rendered_logo_or_small_text_but_allows_negations(
@@ -354,7 +368,7 @@ def test_init_project_default_adapter_override_and_cli_adapter_flag(tmp_path: Pa
     assert "execution_mode" not in mock_prof
     assert "api_key_env" not in mock_prof
 
-    # 3. 切换至非 mock 适配器时保留 execution_mode / api_key_env
+    # 3. 切换至不同适配器时剥离原 execution_mode / api_key_env；保持同适配器时保留
     proj_colab, _ = contract.init_project(
         tmp_path / "proj_colab",
         project_name="proj_colab",
@@ -365,8 +379,21 @@ def test_init_project_default_adapter_override_and_cli_adapter_flag(tmp_path: Pa
     )
     colab_prof = proj_colab["engine_profiles"]["image_generation"]
     assert colab_prof["adapter"] == "colab_media"
-    assert colab_prof["execution_mode"] == "http_api"
-    assert colab_prof["api_key_env"] == "DEMO_API_KEY"
+    assert "execution_mode" not in colab_prof
+    assert "api_key_env" not in colab_prof
+
+    proj_same, _ = contract.init_project(
+        tmp_path / "proj_same",
+        project_name="proj_same",
+        domain_id="paid-demo",
+        studio_root=REPO_ROOT,
+        extra_domains_dir=extra_domains,
+        default_adapter="direct_model",
+    )
+    same_prof = proj_same["engine_profiles"]["image_generation"]
+    assert same_prof["adapter"] == "direct_model"
+    assert same_prof["execution_mode"] == "http_api"
+    assert same_prof["api_key_env"] == "DEMO_API_KEY"
 
     # 4. CLI init --adapter mock_media 透传验证
     cli_proj_dir = tmp_path / "cli_proj"

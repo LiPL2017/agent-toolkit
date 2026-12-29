@@ -76,6 +76,8 @@ TRUSTED_ADAPTER_REGISTRY: dict[str, str] = {
     "mock_media": "adapters.mock_media:MockMediaAdapter",
     "direct_model": "adapters.direct_model:DirectModelAdapter",
     "colab_media": "adapters.colab_media:ColabMediaAdapter",
+    "local_ffmpeg": "adapters.local_ffmpeg:LocalFfmpegAdapter",
+    "colab_blender": "adapters.colab_blender:ColabBlenderAdapter",
 }
 
 SCHEMA_VERSION = "1.0"
@@ -482,6 +484,13 @@ def _check_exclusivity(runs_root: Path, eligible_ids: set[str]) -> None:
                 )
 
 
+def _safe_slug_segment(raw: str, fallback: str) -> str:
+    """将标识符清洗为仅包含字母、数字、下划线与短横线的安全文件名片段。"""
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", raw)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    return cleaned or fallback
+
+
 def _default_expected_artifacts(capability: str) -> list[dict[str, str]]:
     """根据能力类型为单元推导默认预期产物清单。"""
     if capability == "text_generation":
@@ -492,6 +501,51 @@ def _default_expected_artifacts(capability: str) -> list[dict[str, str]]:
                 "filename": "primary.md",
                 "media_type": "text/markdown",
             }
+        ]
+    if capability in ("video_generation", "media_compose"):
+        return [
+            {
+                "id": "primary",
+                "role": "primary",
+                "filename": "primary.mp4",
+                "media_type": "video/mp4",
+            }
+        ]
+    if capability == "audio_generation":
+        return [
+            {
+                "id": "primary",
+                "role": "primary",
+                "filename": "primary.wav",
+                "media_type": "audio/wav",
+            }
+        ]
+    if capability == "3d_previs":
+        return [
+            {
+                "id": "animatic",
+                "role": "primary",
+                "filename": "animatic.mp4",
+                "media_type": "video/mp4",
+            },
+            {
+                "id": "preview_grid",
+                "role": "preview",
+                "filename": "preview_grid.png",
+                "media_type": "image/png",
+            },
+            {
+                "id": "first_frame",
+                "role": "first_frame",
+                "filename": "first_frame.png",
+                "media_type": "image/png",
+            },
+            {
+                "id": "last_frame",
+                "role": "last_frame",
+                "filename": "last_frame.png",
+                "media_type": "image/png",
+            },
         ]
     return [
         {
@@ -1296,6 +1350,42 @@ def sync_run(
             unit["status"] = "generated"
             item["synced"] = True
 
+            # assemble 阶段主产物同步发布至 deliverables/，并按 id 幂等更新 project["deliverables"]
+            stage_def = stage_defs_by_id.get(unit.get("stage_id"))
+            if isinstance(stage_def, dict) and stage_def.get("kind") == "assemble" and published_artifacts:
+                primary_art = next(
+                    (a for a in published_artifacts if a.get("role") == "primary"),
+                    published_artifacts[0],
+                )
+                deliverable_id = str(unit.get("deliverable_id") or uid)
+                safe_proj = _safe_slug_segment(
+                    str(project.get("project_name") or "project"), "project"
+                )
+                safe_deliv = _safe_slug_segment(deliverable_id, "deliverable")
+                ext = Path(primary_art["path"]).suffix or ".bin"
+                deliv_filename = f"{safe_proj}_{safe_deliv}_v{target_rev:03d}{ext}"
+                dst_deliv = ensure_within(proj_dir / "deliverables", deliv_filename)
+                _atomic_copy_file(proj_dir / primary_art["path"], dst_deliv)
+
+                deliverable_entry = {
+                    "id": deliverable_id,
+                    "unit_id": uid,
+                    "title_plain": str(unit.get("summary_plain") or deliverable_id),
+                    "path": dst_deliv.relative_to(proj_resolved).as_posix(),
+                    "media_type": primary_art["media_type"],
+                    "revision": target_rev,
+                    "sha256": primary_art["sha256"],
+                }
+                deliverables = project.setdefault("deliverables", [])
+                replaced = False
+                for idx, existing in enumerate(deliverables):
+                    if isinstance(existing, dict) and existing.get("id") == deliverable_id:
+                        deliverables[idx] = deliverable_entry
+                        replaced = True
+                        break
+                if not replaced:
+                    deliverables.append(deliverable_entry)
+
             published.append(uid)
             project_changed = True
             manifest_changed = True
@@ -1307,7 +1397,6 @@ def sync_run(
                 staled_inflight.append(uid)
             else:
                 # 7. 无 Critic 阶段自动推进 generated -> awaiting_human
-                stage_def = stage_defs_by_id.get(unit.get("stage_id"))
                 critic_cfg = stage_def.get("critic") if isinstance(stage_def, dict) else None
                 critic_enabled = (
                     bool(critic_cfg.get("enabled"))
