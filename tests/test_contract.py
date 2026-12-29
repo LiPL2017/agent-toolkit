@@ -480,3 +480,134 @@ def test_domain_loading_and_depends_on_propagation_and_stage_reopen(
     kf_stage = next(s for s in updated["stages"] if s["id"] == "keyframe_production")
     assert kf_stage["status"] == "awaiting_review"
     assert "approved_review_id" not in kf_stage
+
+
+def test_validate_project_catches_deeply_nested_input_traversal(tmp_path: Path) -> None:
+    """validate_project 应递归拦截任意嵌套 list/dict 形式的 inputs 越界路径。"""
+    import contract
+    from studio_paths import atomic_write_json
+
+    project_dir, project, _ = _seed_watch_project(tmp_path)
+    project["units"][0]["spec_pro"]["inputs"] = {
+        "reference_images": ["refs/watch.png", "../outside_nested.png"],
+        "frames": [{"path": "../../secret_frame.png"}],
+    }
+    atomic_write_json(project_dir / "project.json", project)
+
+    errors = contract.validate_project(project_dir, studio_root=REPO_ROOT)
+    joined = "\n".join(errors)
+    assert "../outside_nested.png" in joined
+    assert "../../secret_frame.png" in joined
+
+
+def test_depends_on_propagation_respects_exempted_dependency_hash(
+    tmp_path: Path,
+) -> None:
+    """上游变 stale 后若下游显式豁免当前依赖指纹，重复标脏不得再次触发；上游再变则豁免失效。"""
+    import contract
+    from studio_paths import atomic_write_json, read_json
+
+    project_dir, project, bible = _seed_watch_project(tmp_path)
+    project["units"][2]["depends_on"] = [{"unit_id": "shot_01_kf", "artifact_id": "kf_main"}]
+    dep_clean = contract.compute_dependency_hash(
+        project_dir, project, bible, project["units"][2]
+    )
+    project["units"][2]["lineage"]["dependency_hash_used"] = dep_clean
+    atomic_write_json(project_dir / "project.json", project)
+
+    # 上游 shot_01_kf 因 hero_watch 变更而 stale，下游 shot_03_kf 依赖指纹应包含 upstream_dirty 变化
+    updated = contract.commit_proposal(
+        project_dir,
+        {
+            "scope": "bible",
+            "target_id": "subjects.hero_watch",
+            "base_project_revision": project["project_revision"],
+            "changes": {"dial_color": "emerald"},
+        },
+    )
+    bible_now = read_json(project_dir / "assets_bible.json")
+    by_id = {u["id"]: u for u in updated["units"]}
+    assert by_id["shot_01_kf"]["status"] == "stale"
+    assert by_id["shot_03_kf"]["status"] == "stale"
+
+    dep_with_dirty_upstream = contract.compute_dependency_hash(
+        project_dir, updated, bible_now, by_id["shot_03_kf"]
+    )
+    assert dep_with_dirty_upstream != dep_clean
+
+    # 模拟用户对 shot_03_kf 执行 accept_stale：恢复 locked 并记录当前含 upstream_dirty 的豁免哈希
+    by_id["shot_03_kf"]["status"] = "locked"
+    by_id["shot_03_kf"]["lineage"]["pre_stale_status"] = None
+    by_id["shot_03_kf"]["lineage"]["exempted_dependency_hash"] = dep_with_dirty_upstream
+    atomic_write_json(project_dir / "project.json", updated)
+
+    # 再次 mark_stale 不得重复标脏已豁免的 shot_03_kf
+    assert contract.mark_stale(project_dir) == []
+    after_exempt = read_json(project_dir / "project.json")
+    assert {u["id"]: u for u in after_exempt["units"]}["shot_03_kf"]["status"] == "locked"
+
+    # 若上游产生新的变更（revision / sha256 更新），豁免哈希失效，shot_03_kf 再次被标脏
+    for u in after_exempt["units"]:
+        if u["id"] == "shot_01_kf":
+            u["current_revision"] = 2
+            u["artifacts"][0]["sha256"] = "sha256:aaa-v2"
+    atomic_write_json(project_dir / "project.json", after_exempt)
+
+    staled_again = contract.mark_stale(project_dir)
+    assert "shot_03_kf" in staled_again
+    final_proj = read_json(project_dir / "project.json")
+    assert {u["id"]: u for u in final_proj["units"]}["shot_03_kf"]["status"] == "stale"
+
+
+def test_commit_proposal_project_scope_enforces_container_and_unit_invariants(
+    tmp_path: Path,
+) -> None:
+    """commit_proposal 的 project 作用域整表写入必须校验容器为列表且拦截单元 locked/缺 id。"""
+    import contract
+    from studio_paths import read_json
+
+    project_dir, project, _ = _seed_watch_project(tmp_path)
+    original_rev = project["project_revision"]
+    original_units_count = len(project["units"])
+
+    bad_changes_list = [
+        {"units": {"not": "a list"}},
+        {"groups": "not-a-list"},
+        {"stages": 123},
+        {"deliverables": {"bad": True}},
+        {"units": ["not-a-dict"]},
+        {"units": [{"status": "pending"}]},
+        {"units": [{"id": "", "status": "pending"}]},
+        {"units": [{"id": 123, "status": "pending"}]},
+        {"units": [{"id": "u_bad", "status": "locked", "locked": True}]},
+        {"units": [{"id": "u_bad_false", "status": "pending", "locked": False}]},
+    ]
+    for bad_changes in bad_changes_list:
+        with pytest.raises(contract.ContractError):
+            contract.commit_proposal(
+                project_dir,
+                {
+                    "scope": "project",
+                    "target_id": None,
+                    "base_project_revision": original_rev,
+                    "changes": bad_changes,
+                },
+            )
+
+    # 校验失败不得污染磁盘契约
+    persisted = read_json(project_dir / "project.json")
+    assert persisted["project_revision"] == original_rev
+    assert len(persisted["units"]) == original_units_count
+
+    # 合法整表替换 units 仍正常通过
+    valid_updated = contract.commit_proposal(
+        project_dir,
+        {
+            "scope": "project",
+            "target_id": None,
+            "base_project_revision": original_rev,
+            "changes": {"units": [{"id": "shot_new", "status": "plan_draft"}]},
+        },
+    )
+    assert valid_updated["project_revision"] == original_rev + 1
+    assert valid_updated["units"] == [{"id": "shot_new", "status": "plan_draft"}]

@@ -332,6 +332,7 @@ def compute_dependency_hash(
                     "artifact_id": dep_artifact_id,
                     "current_revision": None,
                     "artifact_sha256": "missing",
+                    "upstream_dirty": False,
                 }
             )
             continue
@@ -346,6 +347,7 @@ def compute_dependency_hash(
                 "artifact_id": dep_artifact_id,
                 "current_revision": upstream.get("current_revision"),
                 "artifact_sha256": matched_sha,
+                "upstream_dirty": upstream.get("status") in ("stale", "rework"),
             }
         )
 
@@ -420,26 +422,18 @@ def _check_input_paths(
     unit_id: str,
     errors: list[str],
 ) -> None:
-    """递归校验 ``unit.spec_pro.inputs`` 中的相对路径未越出项目目录。"""
-    candidates: list[str] = []
-    if isinstance(inputs, list):
+    """递归校验 ``unit.spec_pro.inputs`` 中任意嵌套层级的路径字符串均未越出项目目录。"""
+    if isinstance(inputs, str):
+        try:
+            ensure_within(project_dir, inputs)
+        except SecurityError as exc:
+            errors.append(f"单元 {unit_id!r} 的 inputs 路径越界 {inputs!r}: {exc}")
+    elif isinstance(inputs, list):
         for item in inputs:
-            if isinstance(item, str):
-                candidates.append(item)
-            elif isinstance(item, dict) and isinstance(item.get("path"), str):
-                candidates.append(item["path"])
+            _check_input_paths(project_dir, item, unit_id, errors)
     elif isinstance(inputs, dict):
         for val in inputs.values():
-            if isinstance(val, str):
-                candidates.append(val)
-            elif isinstance(val, dict) and isinstance(val.get("path"), str):
-                candidates.append(val["path"])
-
-    for raw_path in candidates:
-        try:
-            ensure_within(project_dir, raw_path)
-        except SecurityError as exc:
-            errors.append(f"单元 {unit_id!r} 的 inputs 路径越界 {raw_path!r}: {exc}")
+            _check_input_paths(project_dir, val, unit_id, errors)
 
 
 def validate_project(
@@ -586,6 +580,10 @@ def mark_stale_unlocked(
             )
             if upstream_dirty:
                 lineage = unit.setdefault("lineage", {})
+                cur_dep = compute_dependency_hash(proj_dir, project, bible, unit)
+                # 若当前上游状态（含 upstream_dirty/版本/产物哈希）已被显式豁免，则不重复标脏
+                if cur_dep == lineage.get("exempted_dependency_hash"):
+                    continue
                 lineage["pre_stale_status"] = unit["status"]
                 unit["status"] = "stale"
                 if "id" in unit and unit["id"] not in newly_staled:
@@ -795,6 +793,23 @@ def commit_proposal(project_dir: Path, proposal: dict[str, Any]) -> dict[str, An
                 if parts[0] not in PROJECT_MUTABLE_FIELDS:
                     raise ContractError(f"不允许在 project 作用域修改字段: {parts[0]!r}")
                 _set_dotted_path(project, key, val)
+
+            # 整表写入后校验容器类型与单元不变量，防止绕过 unit 作用域约束
+            for container_field in ("units", "groups", "stages", "deliverables"):
+                if not isinstance(project.get(container_field), list):
+                    raise ContractError(f"project.{container_field} 必须是列表")
+            for idx, unit in enumerate(project["units"]):
+                if not isinstance(unit, dict):
+                    raise ContractError(f"project.units[{idx}] 必须是字典对象")
+                unit_id = unit.get("id")
+                if not isinstance(unit_id, str) or not unit_id:
+                    raise ContractError(
+                        f"project.units[{idx}] 缺少有效的字符串 'id' 字段"
+                    )
+                if "locked" in unit:
+                    raise ContractError(
+                        f"单元 {unit_id!r} 包含禁止的冗余 'locked' 字段"
+                    )
 
         bible["audit_hash"] = compute_audit_hash(bible)
         mark_stale_unlocked(proj_dir, project, bible)
