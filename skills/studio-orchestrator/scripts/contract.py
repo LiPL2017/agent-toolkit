@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -155,6 +156,32 @@ def compute_file_sha256(path: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def _resolve_domain_location(
+    domain_id: str,
+    studio_root: Path | None = None,
+    extra_domains_dir: Path | None = None,
+) -> tuple[Path, Path]:
+    """解析并返回受信任 ``(domains_root, domain_json_path)``。
+
+    绝不从用户项目 JSON 读取外部路径，所有 ``domain_id`` 必须先通过标识符校验。
+    """
+    validated_id = validate_identifier(domain_id, label="domain_id")
+    root = resolve_studio_root(studio_root)
+
+    search_roots: list[Path] = [(root / "domains").resolve()]
+    if extra_domains_dir is not None:
+        search_roots.append(Path(extra_domains_dir).expanduser().resolve())
+
+    for domains_dir in search_roots:
+        if not domains_dir.is_dir():
+            continue
+        candidate = ensure_within(domains_dir, Path(validated_id) / "domain.json")
+        if candidate.is_file():
+            return domains_dir, candidate
+
+    raise ContractError(f"未找到领域包声明: {validated_id!r}")
+
+
 def load_domain(
     domain_id: str,
     studio_root: Path | None = None,
@@ -165,23 +192,11 @@ def load_domain(
     绝不从用户项目 JSON 读取外部路径，所有 ``domain_id`` 必须先通过标识符校验。
     """
     validated_id = validate_identifier(domain_id, label="domain_id")
-    root = resolve_studio_root(studio_root)
-
-    search_roots: list[Path] = [root / "domains"]
-    if extra_domains_dir is not None:
-        search_roots.append(Path(extra_domains_dir).expanduser().resolve())
-
-    domain_path: Path | None = None
-    for domains_dir in search_roots:
-        if not domains_dir.is_dir():
-            continue
-        candidate = ensure_within(domains_dir, Path(validated_id) / "domain.json")
-        if candidate.is_file():
-            domain_path = candidate
-            break
-
-    if domain_path is None:
-        raise ContractError(f"未找到领域包声明: {validated_id!r}")
+    _domains_root, domain_path = _resolve_domain_location(
+        validated_id,
+        studio_root=studio_root,
+        extra_domains_dir=extra_domains_dir,
+    )
 
     data = read_json(domain_path)
     if not isinstance(data, dict):
@@ -193,6 +208,41 @@ def load_domain(
     if not isinstance(data.get("stages"), list):
         raise ContractError(f"领域包缺少有效的 stages 列表: {domain_path}")
     return data
+
+
+def _run_domain_validator(
+    project_dir: Path,
+    project: dict[str, Any],
+    bible: dict[str, Any],
+    domain: dict[str, Any],
+    trusted_domains_root: Path,
+    domain_path: Path,
+) -> list[str]:
+    """从受信任领域目录动态加载并执行可选的 ``validator.py`` 校验插件。"""
+    validator_path = ensure_within(trusted_domains_root, domain_path.parent / "validator.py")
+    if not validator_path.is_file():
+        return []
+
+    domain_id = str(domain["domain_id"]).replace("-", "_")
+    path_digest = hashlib.sha256(str(validator_path).encode("utf-8")).hexdigest()[:12]
+    module_name = f"_studio_domain_validator_{domain_id}_{path_digest}"
+    spec = importlib.util.spec_from_file_location(module_name, validator_path)
+    if spec is None or spec.loader is None:
+        raise ContractError(f"无法构建领域校验插件加载规范: {validator_path}")
+
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    validate_fn = getattr(module, "validate_domain", None)
+    if not callable(validate_fn):
+        raise ContractError(f"领域校验插件缺少可调用入口 validate_domain: {validator_path}")
+
+    result = validate_fn(project_dir, project, bible, domain)
+    if not isinstance(result, list) or not all(isinstance(item, str) for item in result):
+        raise ContractError(
+            f"领域校验插件 validate_domain 返回值必须是 list[str]: {validator_path}"
+        )
+    return result
 
 
 def active_stages(domain: dict[str, Any]) -> list[dict[str, Any]]:
@@ -211,8 +261,14 @@ def init_project(
     user_brief_plain: str = "",
     studio_root: Path | None = None,
     extra_domains_dir: Path | None = None,
+    default_adapter: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """初始化项目目录骨架与双契约文件（``assets_bible.json`` 与 ``project.json``）。"""
+    validated_adapter = (
+        validate_identifier(default_adapter, label="adapter")
+        if default_adapter is not None
+        else None
+    )
     domain = load_domain(
         domain_id,
         studio_root=studio_root,
@@ -221,6 +277,16 @@ def init_project(
     stages_def = active_stages(domain)
     if not stages_def:
         raise ContractError(f"领域包 {domain_id!r} 不包含任何活跃阶段")
+
+    engine_profiles = copy.deepcopy(domain.get("default_engine_profiles", {}))
+    if validated_adapter is not None and isinstance(engine_profiles, dict):
+        for profile in engine_profiles.values():
+            if isinstance(profile, dict):
+                profile["adapter"] = validated_adapter
+                # 切换为免费离线 mock_media 时剥离远程执行模式与密钥环境变量引用，确保离线畅通
+                if validated_adapter == "mock_media":
+                    profile.pop("execution_mode", None)
+                    profile.pop("api_key_env", None)
 
     proj_dir = Path(project_dir)
     for rel_dir in PROJECT_SUBDIRS:
@@ -253,7 +319,7 @@ def init_project(
             "synced_bible_hash": bible["audit_hash"],
             "current_stage_id": stages[0]["id"],
             "applied_review_ids": [],
-            "engine_profiles": copy.deepcopy(domain.get("default_engine_profiles", {})),
+            "engine_profiles": engine_profiles,
             "stages": stages,
             "groups": [],
             "units": [],
@@ -479,6 +545,7 @@ def validate_project(
         if key not in bible:
             errors.append(f"assets_bible.json 缺少必填顶层字段: {key!r}")
 
+    loaded_domain_info: tuple[Path, Path, dict[str, Any]] | None = None
     proj_domain_id = project.get("domain_id")
     bible_domain_id = bible.get("domain_id")
     if isinstance(proj_domain_id, str):
@@ -488,11 +555,17 @@ def validate_project(
                 f"assets_bible.json 为 {bible_domain_id!r}"
             )
         try:
-            load_domain(
+            trusted_domains_root, domain_path = _resolve_domain_location(
                 proj_domain_id,
                 studio_root=studio_root,
                 extra_domains_dir=extra_domains_dir,
             )
+            domain = load_domain(
+                proj_domain_id,
+                studio_root=studio_root,
+                extra_domains_dir=extra_domains_dir,
+            )
+            loaded_domain_info = (trusted_domains_root, domain_path, domain)
         except (StudioError, OSError, json.JSONDecodeError) as exc:
             errors.append(f"领域包校验失败 ({proj_domain_id!r}): {exc}")
 
@@ -535,6 +608,22 @@ def validate_project(
             spec_pro = unit.get("spec_pro")
             if isinstance(spec_pro, dict) and "inputs" in spec_pro:
                 _check_input_paths(proj_dir, spec_pro.get("inputs"), unit_id, errors)
+
+    # 执行受信任领域包目录中的可选 validator.py 插件钩子
+    if loaded_domain_info is not None:
+        trusted_domains_root, domain_path, domain = loaded_domain_info
+        try:
+            domain_errors = _run_domain_validator(
+                proj_dir,
+                project,
+                bible,
+                domain,
+                trusted_domains_root,
+                domain_path,
+            )
+            errors.extend(domain_errors)
+        except (StudioError, OSError, SyntaxError, ImportError) as exc:
+            errors.append(f"领域校验插件执行失败 ({proj_domain_id!r}): {exc}")
 
     return errors
 

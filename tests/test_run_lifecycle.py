@@ -37,6 +37,7 @@ def _seed_project(
         user_brief_plain="冷调钛金属腕表广告测试",
         studio_root=REPO_ROOT,
         extra_domains_dir=extra_domains_dir,
+        default_adapter="mock_media",
     )
 
     (project_dir / "refs" / "watch.png").write_bytes(b"watch-ref-v1")

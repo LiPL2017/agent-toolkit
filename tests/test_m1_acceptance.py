@@ -120,6 +120,7 @@ def test_m1_full_offline_film_commercial_closed_loop(tmp_path: Path) -> None:
         domain_id="film-commercial",
         user_brief_plain="给钛金属智能手表制作 15 秒商业广告首帧方案",
         studio_root=REPO_ROOT,
+        default_adapter="mock_media",
     )
     assert project["domain_id"] == "film-commercial"
     assert project["project_revision"] == 1

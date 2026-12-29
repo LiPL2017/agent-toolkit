@@ -128,6 +128,7 @@ def _handle_init(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         user_brief_plain=args.brief,
         studio_root=_parse_optional_path(args.studio_root),
         extra_domains_dir=_parse_optional_path(args.extra_domains_dir),
+        default_adapter=args.adapter,
     )
     return {
         "project_dir": str(proj_dir),
@@ -309,6 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--domain", required=True, help="领域包 ID")
     p_init.add_argument("--project-dir", default=None, help="项目工作目录（可选，默认使用受控工作区）")
     p_init.add_argument("--brief", default="", help="用户初始白话需求说明（可选）")
+    p_init.add_argument("--adapter", default=None, help="覆盖初始引擎配置的默认适配器 ID（可选）")
     _add_studio_root_args(p_init, include_extra_domains=True)
     p_init.set_defaults(handler=_handle_init)
 
