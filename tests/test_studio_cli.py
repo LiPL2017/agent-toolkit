@@ -693,11 +693,12 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
     )
     assert reg_res["status"] == "succeeded"
 
-    # serve --status 在 Task 7 未落地时返回友好结构化 JSON 错误
-    serve_proc = _run_cli(["serve", "--project-dir", str(proj_dir), "--status"])
-    assert serve_proc.returncode != 0
-    serve_err = json.loads(serve_proc.stderr)
-    assert serve_err["error_type"] == "StudioError"
+    # serve --status 在 Task 7 落地后应正常返回未运行状态 JSON
+    serve_status = _parse_json_stdout(
+        _run_cli(["serve", "--project-dir", str(proj_dir), "--status"])
+    )
+    assert serve_status["running"] is False
+    assert serve_status["port"] is None
 
 
 def test_cli_serve_dispatches_to_lazy_web_server(
