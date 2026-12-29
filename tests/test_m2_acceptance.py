@@ -18,26 +18,31 @@ from __future__ import annotations
 import base64
 import copy
 import json
-import re
-import struct
 import subprocess
 import sys
 import threading
-import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 SCRIPTS_DIR = SKILLS_DIR / "studio-orchestrator" / "scripts"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from helpers import (  # noqa: E402
+    make_valid_png as _make_valid_png,
+    parse_frontmatter as _parse_frontmatter,
+)
 
 from adapter_loader import (  # noqa: E402
     authorize_run,
@@ -68,24 +73,6 @@ EXPECTED_SPECIALIST_SKILLS: frozenset[str] = frozenset(
         "film-cinematographer",
     }
 )
-
-
-def _make_valid_png(rgb: tuple[int, int, int] = (32, 128, 220)) -> bytes:
-    """构造最小合法 4x4 RGB PNG 字节流，用于离线端到端验收。"""
-
-    def _chunk(ctype: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
-        return struct.pack("!I", len(data)) + ctype + data + struct.pack("!I", crc)
-
-    ihdr = struct.pack("!IIBBBBB", 4, 4, 8, 2, 0, 0, 0)
-    raw = (b"\x00" + bytes(rgb) * 4) * 4
-    idat = zlib.compress(raw)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", ihdr)
-        + _chunk(b"IDAT", idat)
-        + _chunk(b"IEND", b"")
-    )
 
 
 class _LocalLoopbackServer:
@@ -156,22 +143,6 @@ def _parse_flag_value(cmd: list[str], flag: str) -> str:
     """从 CLI 参数列表中读取指定标志位的值。"""
     idx = cmd.index(flag)
     return cmd[idx + 1]
-
-
-def _parse_frontmatter(skill_md: Path) -> dict[str, str]:
-    """使用纯标准库解析 ``SKILL.md`` 顶部的 YAML Frontmatter 键值对。"""
-    text = skill_md.read_text(encoding="utf-8")
-    match = re.match(r"\A---\r?\n(.*?)\r?\n---\r?\n", text, flags=re.DOTALL)
-    assert match is not None, f"SKILL.md 缺少合法 YAML Frontmatter: {skill_md}"
-    fields: dict[str, str] = {}
-    for raw_line in match.group(1).splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        assert ":" in line, f"Frontmatter 行格式非法 ({skill_md}): {raw_line!r}"
-        key, val = line.split(":", 1)
-        fields[key.strip()] = val.strip().strip('"').strip("'")
-    return fields
 
 
 def _make_commercial_unit(

@@ -8,14 +8,20 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import struct
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .base import AdapterError, BaseAdapter
+from .base import (
+    AdapterError,
+    BaseAdapter,
+    build_item_result,
+    safe_child_path as _safe_child_path,
+    safe_unit_dir as _safe_unit_dir,
+    write_json_lf as _write_json_lf,
+)
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MOCK_PNG_WIDTH = 64
@@ -86,37 +92,6 @@ def _extract_fail_unit_ids(container: dict[str, Any] | None) -> set[str]:
     if not isinstance(raw_ids, list):
         return set()
     return {str(uid) for uid in raw_ids if isinstance(uid, str) and uid}
-
-
-def _safe_child_path(base_dir: Path, relative_name: str, label: str) -> Path:
-    """校验相对文件名不越出目标目录，防止路径穿越。"""
-    if not relative_name or "\x00" in relative_name:
-        raise AdapterError(f"非法的{label}: {relative_name!r}")
-    base_resolved = base_dir.resolve()
-    candidate = (base_resolved / relative_name).resolve()
-    if not candidate.is_relative_to(base_resolved) or candidate == base_resolved:
-        raise AdapterError(f"{label}越界拒绝写入: {relative_name!r}")
-    return candidate
-
-
-def _safe_unit_dir(raw_root: Path, unit_id: str) -> Path:
-    """校验 ``unit_id`` 为单个安全目录名并返回 ``raw/<unit_id>`` 路径。"""
-    if (
-        not unit_id
-        or unit_id in (".", "..")
-        or "/" in unit_id
-        or "\\" in unit_id
-        or "\x00" in unit_id
-    ):
-        raise AdapterError(f"非法的 unit_id: {unit_id!r}")
-    return _safe_child_path(raw_root, unit_id, label="unit_id")
-
-
-def _write_json_lf(path: Path, data: Any) -> None:
-    """以 UTF-8 编码和统一 LF 换行符写入 JSON 文件。"""
-    with path.open("w", encoding="utf-8", newline="\n") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
 
 
 def _default_filename_for_artifact(artifact_id: str, media_type: str) -> str:
@@ -205,28 +180,24 @@ class MockMediaAdapter(BaseAdapter):
             is_injected_failure = unit_id in item_fail_ids
 
             if dry_run:
-                results_items[unit_id] = {
-                    "item_status": "failed" if is_injected_failure else "succeeded",
-                    "provider": "mock_local",
-                    "model": "mock-v1",
-                    "seed": seed,
-                    "raw_outputs": {},
-                    "raw_meta_path": None,
-                    "error": "injected_mock_failure" if is_injected_failure else None,
-                }
+                results_items[unit_id] = build_item_result(
+                    item_status="failed" if is_injected_failure else "succeeded",
+                    provider="mock_local",
+                    model="mock-v1",
+                    seed=seed,
+                    error="injected_mock_failure" if is_injected_failure else None,
+                )
                 continue
 
             if is_injected_failure:
                 failed_count += 1
-                results_items[unit_id] = {
-                    "item_status": "failed",
-                    "provider": "mock_local",
-                    "model": "mock-v1",
-                    "seed": seed,
-                    "raw_outputs": {},
-                    "raw_meta_path": None,
-                    "error": "injected_mock_failure",
-                }
+                results_items[unit_id] = build_item_result(
+                    item_status="failed",
+                    provider="mock_local",
+                    model="mock-v1",
+                    seed=seed,
+                    error="injected_mock_failure",
+                )
                 continue
 
             raw_root = target_run_dir / "raw"
@@ -276,15 +247,15 @@ class MockMediaAdapter(BaseAdapter):
             _write_json_lf(raw_meta_file, raw_meta)
 
             succeeded_count += 1
-            results_items[unit_id] = {
-                "item_status": "succeeded",
-                "provider": "mock_local",
-                "model": "mock-v1",
-                "seed": seed,
-                "raw_outputs": raw_outputs,
-                "raw_meta_path": (Path("raw") / unit_id / "raw.meta.json").as_posix(),
-                "error": None,
-            }
+            results_items[unit_id] = build_item_result(
+                item_status="succeeded",
+                provider="mock_local",
+                model="mock-v1",
+                seed=seed,
+                raw_outputs=raw_outputs,
+                raw_meta_path=(Path("raw") / unit_id / "raw.meta.json").as_posix(),
+                error=None,
+            )
 
         if dry_run:
             overall_status = "dry_run"

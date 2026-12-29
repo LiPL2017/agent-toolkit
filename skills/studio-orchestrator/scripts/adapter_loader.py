@@ -19,10 +19,8 @@ import re
 import shutil
 import sys
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 try:
     from .contract import (
@@ -43,8 +41,12 @@ try:
         StudioError,
         atomic_write_json,
         ensure_within,
+        is_secret_key,
+        normalize_secret_key_name,
         read_json,
         resolve_studio_root,
+        strip_url_credentials,
+        utc_now_iso,
         validate_identifier,
     )
 except ImportError:
@@ -66,8 +68,12 @@ except ImportError:
         StudioError,
         atomic_write_json,
         ensure_within,
+        is_secret_key,
+        normalize_secret_key_name,
         read_json,
         resolve_studio_root,
+        strip_url_credentials,
+        utc_now_iso,
         validate_identifier,
     )
 
@@ -93,42 +99,10 @@ TERMINAL_ITEM_STATUSES: frozenset[str] = frozenset(
 
 _RUN_DIR_RE = re.compile(r"^run_(\d+)$")
 _AUTH_ID_RE = re.compile(r"^auth_(\d+)$")
-_CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
-_CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
 _INVALID_URL_SENTINEL = "__INVALID_URL__"
 _URL_FIELDS: frozenset[str] = frozenset({"base_url", "api_url", "endpoint", "endpoint_url"})
-_SECRET_EXACT_KEYS: frozenset[str] = frozenset(
-    {
-        "api_key",
-        "apikey",
-        "secret",
-        "password",
-        "passwd",
-        "token",
-        "access_token",
-        "auth_token",
-        "authorization",
-        "bearer",
-        "credential",
-        "credentials",
-        "private_key",
-        "access_key",
-        "client_secret",
-    }
-)
-_SECRET_SUBSTRINGS: tuple[str, ...] = (
-    "api_key",
-    "apikey",
-    "secret",
-    "password",
-    "passwd",
-    "credential",
-    "private_key",
-    "access_key",
-    "authorization",
-)
 
 
 class RunLifecycleError(StudioError):
@@ -141,11 +115,6 @@ class PendingIntakeError(RunLifecycleError):
 
 class AuthorizationError(RunLifecycleError):
     """付费执行缺少有效预算授权、作用域不匹配或配额耗尽异常。"""
-
-
-def _utc_now_iso() -> str:
-    """返回 UTC ISO-8601 时间戳字符串。"""
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _import_studio_module(module_path: str, studio_root: Path | None = None) -> Any:
@@ -197,38 +166,13 @@ def _load_build_standard_meta(studio_root: Path | None = None) -> Any:
     return getattr(base_module, "build_standard_meta")
 
 
-def _normalize_secret_key_name(key: str) -> str:
-    """将短横线与 camelCase 键名归一化为小写 snake_case。"""
-    step = _CAMEL_UPPER_BOUNDARY_RE.sub(r"\1_\2", key)
-    step = _CAMEL_LOWER_BOUNDARY_RE.sub(r"\1_\2", step)
-    return re.sub(r"[-_\s]+", "_", step).strip("_").lower()
-
-
-def _strip_url_credentials(raw_url: str) -> str | None:
-    """校验并剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment；非法或非 HTTP(S) URL 返回 ``None``。"""
-    stripped = raw_url.strip()
-    if not stripped:
-        return None
-    parsed = urlsplit(stripped)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-        return None
-    try:
-        port = parsed.port
-    except ValueError:
-        return None
-    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
-    netloc = f"{host}:{port}" if port is not None else host
-    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+# 兼容现有测试入口（tests/test_direct_model_adapter.py 直接访问以下两个内部符号）
+_strip_url_credentials = strip_url_credentials
 
 
 def _is_secret_key(key: str) -> bool:
-    """判断配置键名是否属于敏感凭证字段（支持短横线与 camelCase 归一化，放行 ``api_key_env``）。"""
-    normalized = _normalize_secret_key_name(key)
-    if normalized == "api_key_env":
-        return False
-    if normalized in _SECRET_EXACT_KEYS or normalized.endswith("_token"):
-        return True
-    return any(marker in normalized for marker in _SECRET_SUBSTRINGS)
+    """委托 ``studio_paths.is_secret_key``（放行 ``api_key_env`` 引用名）。"""
+    return is_secret_key(key, allow_api_key_env=True)
 
 
 def _sanitize_profile(value: Any) -> Any:
@@ -237,9 +181,9 @@ def _sanitize_profile(value: Any) -> Any:
         sanitized: dict[Any, Any] = {}
         for k, v in value.items():
             if isinstance(k, str):
-                if _is_secret_key(k):
+                if is_secret_key(k, allow_api_key_env=True):
                     continue
-                normalized = _normalize_secret_key_name(k)
+                normalized = normalize_secret_key_name(k)
                 if normalized == "api_key_env":
                     if v is None:
                         continue
@@ -252,7 +196,7 @@ def _sanitize_profile(value: Any) -> Any:
                         sanitized[k] = _INVALID_API_KEY_ENV_SENTINEL
                     continue
                 if normalized in _URL_FIELDS and isinstance(v, str):
-                    cleaned_url = _strip_url_credentials(v)
+                    cleaned_url = strip_url_credentials(v)
                     # 非法或非 http(s) URL 替换为哨兵，防止泄漏凭证且阻止运行时静默回退至公网默认端点
                     sanitized[k] = (
                         cleaned_url if cleaned_url is not None else _INVALID_URL_SENTINEL
@@ -778,7 +722,7 @@ def compile_run(
                 "status": "prepared",
                 "project_revision_at_compile": project.get("project_revision"),
                 "prepare_summary": prepare_summary,
-                "created_at": _utc_now_iso(),
+                "created_at": utc_now_iso(),
                 "items": items,
             }
             atomic_write_json(run_dir / "manifest.json", manifest)
@@ -841,7 +785,7 @@ def authorize_run(
             "max_dispatches": max_dispatches,
             "used_dispatches": 0,
             "note": note,
-            "created_at": _utc_now_iso(),
+            "created_at": utc_now_iso(),
         }
         auth_data["authorizations"].append(auth_record)
         manifest["budget_auth"] = _freeze_budget_auth(auth_record)
@@ -862,7 +806,7 @@ def cancel_run(project_dir: Path, run_id: str) -> dict[str, Any]:
                 f"仅允许取消 prepared 批次，当前状态为 {manifest.get('status')!r}"
             )
         manifest["status"] = "cancelled"
-        manifest["cancelled_at"] = _utc_now_iso()
+        manifest["cancelled_at"] = utc_now_iso()
         for item in manifest.get("items") or []:
             item["item_status"] = "cancelled"
         atomic_write_json(manifest_path, manifest)
@@ -953,7 +897,7 @@ def execute_run(
             lineage["dispatch_count"] = int(lineage.get("dispatch_count", 0)) + 1
         project["project_revision"] = int(project.get("project_revision", 0)) + 1
 
-        now_iso = _utc_now_iso()
+        now_iso = utc_now_iso()
         if manifest.get("execution_mode") == "host_native":
             manifest["status"] = "awaiting_host"
             manifest["started_at"] = now_iso
@@ -1003,7 +947,7 @@ def execute_run(
             item["error"] = item_res.get("error")
 
         manifest["status"] = _derive_manifest_status(items)
-        manifest["finished_at"] = _utc_now_iso()
+        manifest["finished_at"] = utc_now_iso()
         atomic_write_json(manifest_path, manifest)
         return manifest
 
@@ -1080,7 +1024,7 @@ def register_output(
             "seed": seed,
             "model": model,
             "provider": provider,
-            "registered_at": _utc_now_iso(),
+            "registered_at": utc_now_iso(),
         }
         item.setdefault("raw_outputs", {})[artifact_id] = rel_path
         item["provider"] = provider
@@ -1096,7 +1040,7 @@ def register_output(
         all_items = manifest.get("items") or []
         if all(i.get("item_status") in TERMINAL_ITEM_STATUSES for i in all_items):
             manifest["status"] = _derive_manifest_status(all_items)
-            manifest["finished_at"] = _utc_now_iso()
+            manifest["finished_at"] = utc_now_iso()
 
         atomic_write_json(manifest_path, manifest)
         return manifest
@@ -1331,7 +1275,7 @@ def sync_run(
                 inputs=meta_inputs,
                 artifacts=published_artifacts,
                 generated_at=raw_meta.get("generated_at"),
-                synced_at=_utc_now_iso(),
+                synced_at=utc_now_iso(),
             )
             atomic_write_json(ver_dir / "meta.json", meta_payload)
 

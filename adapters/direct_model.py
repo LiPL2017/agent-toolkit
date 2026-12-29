@@ -30,7 +30,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .base import AdapterError, BaseAdapter
+from .base import (
+    AdapterError,
+    BaseAdapter,
+    build_item_result as _build_item_result,
+    ensure_within,
+    safe_child_path as _safe_child_path,
+    safe_unit_dir as _safe_unit_dir,
+    write_json_lf as _write_json_lf,
+)
 
 _DEFAULT_OPENAI_BASE_URL = "https://api.openai.com"
 _DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
@@ -169,56 +177,6 @@ def _redact_secret(text: str, secret: str) -> str:
     redacted = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", redacted)
     redacted = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", redacted)
     return redacted
-
-
-def ensure_within(root: Path, target: str | Path) -> Path:
-    """校验目标路径解析后严格位于 ``root`` 目录之内，防止路径穿越。"""
-    if not isinstance(target, (str, Path)):
-        raise AdapterError(f"非法路径类型: {type(target).__name__}")
-    raw_target = str(target)
-    if "\x00" in raw_target:
-        raise AdapterError("路径包含非法空字节")
-    root_resolved = Path(root).expanduser().resolve()
-    target_path = Path(target)
-    target_resolved = (
-        target_path.resolve()
-        if target_path.is_absolute()
-        else (root_resolved / target_path).resolve()
-    )
-    if not target_resolved.is_relative_to(root_resolved):
-        raise AdapterError(f"路径越界拒绝访问: {raw_target!r}")
-    return target_resolved
-
-
-def _safe_unit_dir(raw_root: Path, unit_id: str) -> Path:
-    """校验 ``unit_id`` 为单个安全目录名并返回 ``raw/<unit_id>``。"""
-    if (
-        not unit_id
-        or unit_id in (".", "..")
-        or "/" in unit_id
-        or "\\" in unit_id
-        or "\x00" in unit_id
-    ):
-        raise AdapterError(f"非法的 unit_id: {unit_id!r}")
-    return ensure_within(raw_root, unit_id)
-
-
-def _safe_child_path(base_dir: Path, relative_name: str, label: str) -> Path:
-    """校验相对文件名不越出目标目录且不指向目录本身。"""
-    if not relative_name or "\x00" in relative_name:
-        raise AdapterError(f"非法的{label}: {relative_name!r}")
-    base_resolved = base_dir.resolve()
-    candidate = ensure_within(base_resolved, relative_name)
-    if candidate == base_resolved:
-        raise AdapterError(f"{label}不能指向目录本身: {relative_name!r}")
-    return candidate
-
-
-def _write_json_lf(path: Path, data: Any) -> None:
-    """以 UTF-8 编码和 LF 换行符写入 JSON 文件。"""
-    with path.open("w", encoding="utf-8", newline="\n") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
 
 
 def _extract_profile_field(profile: dict[str, Any], field: str) -> Any:
@@ -379,28 +337,6 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
-
-
-def _build_item_result(
-    *,
-    item_status: str,
-    provider: str,
-    model: str | None,
-    seed: int | None,
-    raw_outputs: dict[str, str] | None = None,
-    raw_meta_path: str | None = None,
-    error: str | None = None,
-) -> dict[str, Any]:
-    """构造符合 ``BaseAdapter.execute_batch`` 契约的单单元结果字典。"""
-    return {
-        "item_status": item_status,
-        "provider": provider,
-        "model": model,
-        "seed": seed,
-        "raw_outputs": raw_outputs if raw_outputs is not None else {},
-        "raw_meta_path": raw_meta_path,
-        "error": error,
-    }
 
 
 def _read_bounded_bytes(resp: Any, limit: int = 4096) -> bytes:

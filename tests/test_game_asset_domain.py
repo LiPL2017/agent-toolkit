@@ -8,30 +8,17 @@ from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 SCRIPTS_DIR = SKILLS_DIR / "studio-orchestrator" / "scripts"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-
-def _parse_frontmatter(skill_md: Path) -> dict[str, str]:
-    """使用纯标准库解析 SKILL.md 顶部的 YAML frontmatter。"""
-    text = skill_md.read_text(encoding="utf-8")
-    assert text.startswith("---\n"), f"{skill_md} 缺少起始 YAML frontmatter 分隔符 '---'"
-    end_idx = text.find("\n---\n", 4)
-    assert end_idx != -1, f"{skill_md} 缺少结束 YAML frontmatter 分隔符 '---'"
-
-    fields: dict[str, str] = {}
-    for raw_line in text[4:end_idx].splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        assert ":" in line, f"{skill_md} frontmatter 行格式非法: {raw_line!r}"
-        key, val = line.split(":", 1)
-        fields[key.strip()] = val.strip().strip('"').strip("'")
-    return fields
+from helpers import parse_frontmatter as _parse_frontmatter  # noqa: E402
 
 
 def _make_game_unit(

@@ -6,42 +6,27 @@ import hashlib
 import importlib.util
 import json
 import os
-import struct
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SCRIPTS_DIR = REPO_ROOT / "skills" / "studio-orchestrator" / "scripts"
 CLI_PATH = SCRIPTS_DIR / "studio_cli.py"
 RUN_COLAB_PATH = REPO_ROOT / "skills" / "colab-media-pipeline" / "scripts" / "run_colab.py"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-
-def _make_valid_png(rgb: tuple[int, int, int] = (20, 140, 210)) -> bytes:
-    """构造最小合法 4x4 RGB PNG 字节流。"""
-
-    def _chunk(ctype: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
-        return struct.pack("!I", len(data)) + ctype + data + struct.pack("!I", crc)
-
-    ihdr = struct.pack("!IIBBBBB", 4, 4, 8, 2, 0, 0, 0)
-    raw = (b"\x00" + bytes(rgb) * 4) * 4
-    idat = zlib.compress(raw)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", ihdr)
-        + _chunk(b"IDAT", idat)
-        + _chunk(b"IEND", b"")
-    )
+from helpers import make_valid_png as _make_valid_png  # noqa: E402
 
 
 def _sha256_file(path: Path) -> str:

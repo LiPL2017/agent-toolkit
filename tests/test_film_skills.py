@@ -3,52 +3,29 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 SCRIPTS_DIR = SKILLS_DIR / "studio-orchestrator" / "scripts"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from helpers import (  # noqa: E402
+    extract_json_blocks as _extract_json_blocks,
+    parse_frontmatter as _parse_frontmatter,
+)
 
 SPECIALIST_SKILLS: tuple[str, ...] = (
     "film-commercial-director",
     "film-art-director",
     "film-cinematographer",
 )
-
-_JSON_BLOCK_RE = re.compile(r"^[ \t]*```json\s*\n(.*?)\n[ \t]*```", re.DOTALL | re.MULTILINE)
-
-
-def _parse_frontmatter(skill_md: Path) -> dict[str, str]:
-    """用纯标准库解析 SKILL.md 顶部的简单 YAML frontmatter。"""
-    text = skill_md.read_text(encoding="utf-8")
-    assert text.startswith("---\n"), f"{skill_md} 缺少起始 YAML frontmatter 分隔符 '---'"
-    end_idx = text.find("\n---\n", 4)
-    assert end_idx != -1, f"{skill_md} 缺少结束 YAML frontmatter 分隔符 '---'"
-
-    fields: dict[str, str] = {}
-    for raw_line in text[4:end_idx].splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        assert ":" in line, f"{skill_md} frontmatter 行格式非法: {raw_line!r}"
-        key, val = line.split(":", 1)
-        fields[key.strip()] = val.strip().strip('"').strip("'")
-    return fields
-
-
-def _extract_json_blocks(markdown_text: str) -> list[dict]:
-    """提取 Markdown 中所有 fenced json 代码块并解析为 JSON 对象。"""
-    blocks: list[dict] = []
-    for match in _JSON_BLOCK_RE.finditer(markdown_text):
-        parsed = json.loads(match.group(1))
-        assert isinstance(parsed, dict)
-        blocks.append(parsed)
-    return blocks
 
 
 def test_film_skills_exist_with_valid_frontmatter_and_match_domain_active_stages() -> None:
