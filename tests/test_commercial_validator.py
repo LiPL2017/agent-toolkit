@@ -132,7 +132,10 @@ def test_validator_rejects_prompt_requesting_rendered_logo_or_small_text_but_all
         ("u_zh_draw_text", "画面下方画上文字"),
         ("u_zh_qr", "结尾帧生成二维码"),
         ("u_zh_price", "角落增加价格标签"),
+        ("u_zh_price_add", "加上价格标签"),
+        ("u_zh_price_bare", "右下角价格标签"),
         ("u_zh_mixed", "不要渲染Logo，但画上文字"),
+        ("u_zh_price_mixed", "不要渲染Logo，但加上价格标签"),
     ]
     bad_dir = _seed_commercial_project(
         tmp_path / "bad",
@@ -150,6 +153,11 @@ def test_validator_rejects_prompt_requesting_rendered_logo_or_small_text_but_all
         ("g_do_not", "luxury watch close-up, do not render the logo"),
         ("g_avoid", "end frame with safe negative space, avoid adding watermark"),
         ("g_zh_neg", "暗调极简表盘特写，不要渲染Logo，不要画上文字，不含二维码"),
+        ("g_zh_price_neg_render", "产品主图，不要渲染价格标签"),
+        ("g_zh_price_neg_draw", "产品主图，不要画上价格标签"),
+        ("g_zh_price_neg_add", "产品主图，不要添加价格标签"),
+        ("g_zh_price_neg_appear", "产品主图，不要出现价格标签"),
+        ("g_zh_price_neg_none", "产品主图，无价格标签"),
     ]
     good_dir = _seed_commercial_project(
         tmp_path / "good",
