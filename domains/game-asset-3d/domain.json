@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.0",
+  "domain_id": "game-asset-3d",
+  "display_name": "游戏美术与 3D 资产",
+  "description": "面向游戏生产的异构领域包：从概念原画、正交三视图到 PBR 3D 资产多产物包与交付归档，验证底座零改动跨领域扩展能力。",
+  "unit_label": "资产",
+  "group_label": "阵营/关卡",
+  "default_engine_profiles": {
+    "image_generation": {
+      "adapter": "direct_model",
+      "execution_mode": "http_api",
+      "alternatives": ["colab_media", "mock_media"],
+      "options": {
+        "aspect_ratio": "1:1",
+        "resolution": "1024x1024"
+      }
+    },
+    "single_image_edit": {
+      "adapter": "direct_model",
+      "execution_mode": "http_api",
+      "alternatives": ["colab_media", "mock_media"],
+      "options": {
+        "aspect_ratio": "16:9",
+        "resolution": "1280x720"
+      }
+    },
+    "3d_asset_pack": {
+      "adapter": "mock_media",
+      "alternatives": [],
+      "options": {
+        "pack_format": "glb_pbr"
+      }
+    },
+    "asset_bundle": {
+      "adapter": "mock_media",
+      "alternatives": [],
+      "options": {
+        "bundle_format": "glb"
+      }
+    }
+  },
+  "stages": [
+    {
+      "id": "intake",
+      "title_plain": "需求与参考设定收集",
+      "kind": "intake",
+      "skills": ["game-concept-artist"],
+      "ui_widget": "intake_upload",
+      "gate": null
+    },
+    {
+      "id": "plan",
+      "title_plain": "资产清单与规格规划",
+      "kind": "plan",
+      "skills": ["game-concept-artist", "game-turnaround-artist"],
+      "ui_widget": "plan_cards",
+      "gate": {
+        "id": "gate_1_plan",
+        "title_plain": "资产规格方案确认（尚未产生生成费用）",
+        "gate_kind": "plan_approval",
+        "blocking": true
+      }
+    },
+    {
+      "id": "concept_art",
+      "title_plain": "概念原画定稿",
+      "kind": "unit_production",
+      "skills": ["game-concept-artist"],
+      "supported_capabilities": ["image_generation", "single_image_edit"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 2,
+        "rules": [
+          "universal_artifact_free",
+          "game_silhouette_readability",
+          "game_faction_style_consistency"
+        ]
+      },
+      "ui_widget": "gallery_review",
+      "gate": {
+        "id": "gate_2_concepts",
+        "title_plain": "概念原画验收与锁版",
+        "gate_kind": "artifact_lock",
+        "blocking": true
+      }
+    },
+    {
+      "id": "turnaround_sheet",
+      "title_plain": "正交三视图规范",
+      "kind": "unit_production",
+      "skills": ["game-turnaround-artist"],
+      "supported_capabilities": ["single_image_edit", "image_generation"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 2,
+        "rules": [
+          "universal_artifact_free",
+          "game_orthographic_alignment",
+          "game_unlit_flat_lighting"
+        ]
+      },
+      "ui_widget": "gallery_review",
+      "gate": {
+        "id": "gate_3_turnarounds",
+        "title_plain": "三视图比例验收与锁版",
+        "gate_kind": "artifact_lock",
+        "blocking": true
+      }
+    },
+    {
+      "id": "asset_3d_pack",
+      "title_plain": "3D 网格与 PBR 贴图生成",
+      "kind": "unit_production",
+      "skills": ["game-3d-tech-artist"],
+      "supported_capabilities": ["3d_asset_pack"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 2,
+        "rules": [
+          "universal_artifact_free",
+          "game_tri_budget_ok",
+          "game_pbr_maps_complete"
+        ]
+      },
+      "ui_widget": "gallery_review",
+      "gate": {
+        "id": "gate_4_3d_assets",
+        "title_plain": "3D 资产多产物包验收与锁版",
+        "gate_kind": "artifact_lock",
+        "blocking": true
+      }
+    },
+    {
+      "id": "delivery",
+      "title_plain": "资产打包与终审交付",
+      "kind": "assemble",
+      "skills": ["game-3d-tech-artist"],
+      "supported_capabilities": ["asset_bundle"],
+      "ui_widget": "delivery_view",
+      "gate": {
+        "id": "gate_5_final",
+        "title_plain": "3D 资产终审交付",
+        "gate_kind": "delivery_accept",
+        "blocking": true
+      }
+    }
+  ]
+}
