@@ -10,3 +10,6 @@ outputs/
 *.mp4
 .DS_Store
 Thumbs.db
+projects/
+.worktrees/
+.superpowers/

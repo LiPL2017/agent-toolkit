@@ -99,7 +99,7 @@
 系统严格区分以下三个路径，杜绝跨目录加载失败或任意代码执行风险：
 1. **Studio 安装根目录（`STUDIO_ROOT`）**：完整克隆或安装的本仓库根目录，包含 `skills/`、`domains/`、`adapters/`。CLI 默认通过自身文件路径反推 `STUDIO_ROOT`，亦支持环境变量 `STUDIO_HOME` 或 `--studio-root` 覆盖。
 2. **Agent Skill 发现目录**：例如 `.agents/skills/` 或用户全局 skills 目录。推荐将 `skills/` 下所需技能目录软链接或复制至发现目录，并在需要时设置 `STUDIO_HOME` 指向 `STUDIO_ROOT`。
-3. **用户项目工作目录（`<project-dir>`）**：仅存放项目数据契约、参考素材、运行记录与产物。
+3. **用户项目工作目录（`<studio-project-dir>`）**：仅存放项目数据契约、参考素材、运行记录与产物。当用户未显式指定目录时，默认创建在当前工作区的 `projects/<project_slug>/`（亦支持环境变量 `STUDIO_PROJECTS_DIR` 指定统一项目库目录）；仓库根目录 `.gitignore` 默认忽略 `projects/`，避免创作大文件误入工具仓库。
 
 > **安全边界**：`domains/` 中的 `validator.py` 与 `adapters/` 中的 Python 引擎适配器**只能通过已注册标识符从受信任的 `STUDIO_ROOT` 加载**；用户项目 `project.json` 中严禁指定任意 Python 模块路径或外部脚本路径。针对 `colab_media` 等需要项目级冻结引擎副本的后端，冻结脚本属于受信任适配器托管的特殊执行资源（见第 5.4 节），通过已注册脚本标识符与冻结指纹双重校验。
 
@@ -273,14 +273,14 @@ agent-colab-studio/                        # STUDIO_ROOT
 │           ├── manifest.json  #   执行清单（不可变编译快照 + 可变执行态，明细列表统一为 items[]）
 │           ├── tasks.*.json   #   适配器编译产生的后端原生任务文件
 │           └── raw/           #   后端原始输出暂存区（经 sync 校验后才发布至 outputs/）
-├── outputs/                   # 已发布版本化产物目录（禁止直接覆写旧版）
+├── outputs/                   # 已发布版本化产物目录（禁止直接覆写旧版，文件统一命名为 <artifact_id>.<ext>）
 │   └── shot_01_kf/
 │       ├── v001/
-│       │   ├── primary.png
+│       │   ├── primary.png    #   单主产物默认 primary.<ext>，多产物如 mesh.glb / preview.png / depth.mp4
 │       │   ├── meta.json      #   标准化元数据
 │       │   └── raw.meta.json  #   后端原始元数据保留副本
 │       └── v002/
-└── deliverables/              # 最终交付产物目录
+└── deliverables/              # 最终交付产物目录（统一命名 <project_name>_<deliverable_id>_vNNN.<ext>，并在 project.json 中显式登记）
 ```
 
 **严格单写者所有权矩阵（消除多写者竞态）**：
