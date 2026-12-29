@@ -290,6 +290,15 @@ def _allocate_auth_id(auth_data: dict[str, Any]) -> str:
     return f"auth_{max_seq + 1:04d}"
 
 
+def _extract_profile_model(profile: dict[str, Any] | None) -> str | None:
+    """从引擎配置（顶层或 ``options`` 内）提取模型标识，缺失时返回 ``None``。"""
+    if not isinstance(profile, dict):
+        return None
+    options = profile.get("options") if isinstance(profile.get("options"), dict) else {}
+    model = profile.get("model") or options.get("model")
+    return str(model) if isinstance(model, str) and model else None
+
+
 def _validate_authorization_scope_and_quota(
     auth_record: dict[str, Any],
     *,
@@ -297,8 +306,9 @@ def _validate_authorization_scope_and_quota(
     adapter_id: str,
     unit_ids: list[str],
     cost: int,
+    models: list[str | None] | None = None,
 ) -> None:
-    """校验预算授权的阶段、适配器、单元范围与剩余配额。"""
+    """校验预算授权的阶段、适配器、模型、单元范围与剩余配额。"""
     auth_id = auth_record.get("authorization_id")
     if auth_record.get("stage_id") != stage_id:
         raise AuthorizationError(
@@ -308,6 +318,13 @@ def _validate_authorization_scope_and_quota(
         raise AuthorizationError(
             f"授权 {auth_id!r} 适配器不匹配: 期望 {auth_record.get('adapter')!r}，实际 {adapter_id!r}"
         )
+    auth_model = auth_record.get("model")
+    if auth_model is not None and models is not None:
+        mismatched = [m for m in models if m != auth_model]
+        if mismatched:
+            raise AuthorizationError(
+                f"授权 {auth_id!r} 模型不匹配: 期望 {auth_model!r}，实际 {mismatched!r}"
+            )
     allowed_units = set(auth_record.get("allowed_unit_ids") or [])
     outside = [uid for uid in unit_ids if uid not in allowed_units]
     if outside:
@@ -421,10 +438,18 @@ def _default_expected_artifacts(capability: str) -> list[dict[str, str]]:
 
 
 def _derive_manifest_status(items: list[dict[str, Any]]) -> str:
-    """基于全部子项状态推导批次顶层状态。"""
+    """基于全部子项状态推导批次顶层状态（非终态与 unknown 优先，绝不误判为 partial_succeeded）。"""
     statuses = [str(item.get("item_status")) for item in items]
     if not statuses:
         return "failed"
+    if any(st == "unknown" for st in statuses):
+        return "unknown"
+    if any(st == "running" for st in statuses):
+        return "running"
+    if any(st == "awaiting_host" for st in statuses):
+        return "awaiting_host"
+    if any(st == "prepared" for st in statuses):
+        return "prepared"
     if all(st == "succeeded" for st in statuses):
         return "succeeded"
     if all(st == "failed" for st in statuses):
@@ -511,6 +536,7 @@ def compile_run(
         resolved_is_paid: bool | None = None
         resolved_adapter: Any = None
         resolved_profile_sanitized: dict[str, Any] = {}
+        unit_profiles_sanitized: dict[str, dict[str, Any]] = {}
 
         for unit in eligible_units:
             _validate_unit_inputs(proj_dir, unit)
@@ -528,13 +554,15 @@ def compile_run(
             adapter = load_adapter(adapter_id, studio_root=studio_root)
             execution_mode = profile.get("execution_mode", adapter.execution_mode)
             is_paid = bool(profile.get("is_paid", adapter.is_paid))
+            sanitized_profile = _sanitize_profile(profile)
+            unit_profiles_sanitized[unit["id"]] = sanitized_profile
 
             if resolved_adapter_id is None:
                 resolved_adapter_id = adapter_id
                 resolved_execution_mode = execution_mode
                 resolved_is_paid = is_paid
                 resolved_adapter = adapter
-                resolved_profile_sanitized = _sanitize_profile(profile)
+                resolved_profile_sanitized = sanitized_profile
             elif (
                 adapter_id != resolved_adapter_id
                 or execution_mode != resolved_execution_mode
@@ -561,6 +589,10 @@ def compile_run(
                 adapter_id=resolved_adapter_id,
                 unit_ids=[u["id"] for u in eligible_units],
                 cost=len(eligible_units),
+                models=[
+                    _extract_profile_model(unit_profiles_sanitized[u["id"]])
+                    for u in eligible_units
+                ],
             )
             budget_auth = _freeze_budget_auth(auth_record)
         elif not resolved_is_paid:
@@ -589,6 +621,7 @@ def compile_run(
                     ),
                     "input_hash": compute_input_hash(proj_dir, project, bible, unit),
                     "spec_pro": copy.deepcopy(unit.get("spec_pro") or {}),
+                    "profile": copy.deepcopy(unit_profiles_sanitized[unit["id"]]),
                     "summary_plain": str(unit.get("summary_plain") or ""),
                     "expected_artifacts": expected_artifacts,
                     "item_status": "prepared",
@@ -656,13 +689,19 @@ def authorize_run(
         auth_path, auth_data = _load_authorizations(proj_dir)
         auth_id = _allocate_auth_id(auth_data)
         profile = manifest.get("profile") or {}
-        options = profile.get("options") if isinstance(profile.get("options"), dict) else {}
-        model = profile.get("model") or options.get("model")
+        manifest_items = manifest.get("items") or []
+        item_models = {
+            _extract_profile_model(
+                item.get("profile") if isinstance(item.get("profile"), dict) else profile
+            )
+            for item in manifest_items
+        }
+        model = next(iter(item_models)) if len(item_models) == 1 else None
 
         auth_record: dict[str, Any] = {
             "authorization_id": auth_id,
             "stage_id": manifest["stage_id"],
-            "allowed_unit_ids": [item["unit_id"] for item in (manifest.get("items") or [])],
+            "allowed_unit_ids": [item["unit_id"] for item in manifest_items],
             "adapter": manifest["adapter"],
             "model": model,
             "max_dispatches": max_dispatches,
@@ -762,6 +801,14 @@ def execute_run(
                 adapter_id=manifest["adapter"],
                 unit_ids=[item["unit_id"] for item in items],
                 cost=len(items),
+                models=[
+                    _extract_profile_model(
+                        item.get("profile")
+                        if isinstance(item.get("profile"), dict)
+                        else manifest.get("profile")
+                    )
+                    for item in items
+                ],
             )
             auth_record["used_dispatches"] = int(auth_record.get("used_dispatches", 0)) + len(items)
             atomic_write_json(auth_path, auth_data)
@@ -841,6 +888,8 @@ def register_output(
     src_path = Path(file_path)
     if not src_path.is_file():
         raise RunLifecycleError(f"待登记产物文件不存在: {src_path}")
+    if src_path.stat().st_size == 0:
+        raise RunLifecycleError(f"待登记产物文件为空（0 字节），拒绝登记: {src_path}")
 
     with ProjectLock(proj_dir):
         run_dir, manifest_path, manifest = _load_manifest(proj_dir, run_id)
@@ -1109,7 +1158,12 @@ def sync_run(
             else:
                 meta_inputs = {}
 
-            profile_options = (manifest.get("profile") or {}).get("options")
+            item_profile = (
+                item.get("profile")
+                if isinstance(item.get("profile"), dict)
+                else (manifest.get("profile") or {})
+            )
+            profile_options = item_profile.get("options")
             resolved_cfg = (
                 raw_meta.get("resolved")
                 if isinstance(raw_meta.get("resolved"), dict)

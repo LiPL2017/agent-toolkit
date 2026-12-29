@@ -672,3 +672,158 @@ def test_compile_rejects_path_traversal_and_mixed_adapters(tmp_path: Path) -> No
     )
     with pytest.raises(adapter_loader.RunLifecycleError):
         adapter_loader.compile_run(mixed_dir, studio_root=REPO_ROOT)
+
+
+def test_register_output_rejects_empty_file(tmp_path: Path) -> None:
+    """register_output 必须在拷贝与登记前拒绝 0 字节空文件，防止单元卡死在 succeeded。"""
+    import adapter_loader
+    from studio_paths import read_json
+
+    host_profile = {
+        "adapter": "mock_media",
+        "execution_mode": "host_native",
+        "is_paid": False,
+        "options": {},
+    }
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[_make_unit("shot_01_kf")],
+        engine_profiles_override={"image_generation": host_profile},
+    )
+    manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    run_id = manifest["run_id"]
+    adapter_loader.execute_run(project_dir, run_id, studio_root=REPO_ROOT)
+
+    empty_file = tmp_path / "empty.png"
+    empty_file.write_bytes(b"")
+
+    with pytest.raises(adapter_loader.RunLifecycleError):
+        adapter_loader.register_output(
+            project_dir, run_id, "shot_01_kf", "primary", empty_file, provider="host"
+        )
+
+    after = read_json(project_dir / "work" / "runs" / run_id / "manifest.json")
+    assert after["status"] == "awaiting_host"
+    assert after["items"][0]["item_status"] == "awaiting_host"
+    assert after["items"][0]["registered_outputs"] == {}
+    assert not (
+        project_dir / "work" / "runs" / run_id / "raw" / "shot_01_kf" / "primary.png"
+    ).exists()
+
+
+def test_derive_manifest_status_handles_unknown_and_non_terminal() -> None:
+    """_derive_manifest_status 不得将 unknown 或非终态子项误判为 partial_succeeded。"""
+    import adapter_loader
+
+    derive = adapter_loader._derive_manifest_status
+    assert derive([{"item_status": "succeeded"}, {"item_status": "unknown"}]) == "unknown"
+    assert derive([{"item_status": "unknown"}, {"item_status": "failed"}]) == "unknown"
+    assert derive([{"item_status": "succeeded"}, {"item_status": "running"}]) == "running"
+    assert derive([{"item_status": "succeeded"}, {"item_status": "awaiting_host"}]) == "awaiting_host"
+    assert derive([{"item_status": "succeeded"}, {"item_status": "prepared"}]) == "prepared"
+    assert derive([{"item_status": "succeeded"}, {"item_status": "failed"}]) == "partial_succeeded"
+    assert derive([{"item_status": "succeeded"}, {"item_status": "cancelled"}]) == "partial_succeeded"
+
+
+def test_multi_capability_preserves_per_item_sanitized_profile(tmp_path: Path) -> None:
+    """同适配器多能力合批时，每个子项保留独立脱敏 profile 并被 MockMediaAdapter 正确消费。"""
+    import adapter_loader
+    from studio_paths import read_json
+
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[
+            _make_unit("shot_01_kf", capability="image_generation"),
+            _make_unit("shot_02_edit", capability="single_image_edit"),
+        ],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "options": {"aspect_ratio": "16:9", "resolution": "1280x720"},
+            },
+            "single_image_edit": {
+                "adapter": "mock_media",
+                "api_key": "sk-edit-secret",
+                "options": {
+                    "aspect_ratio": "4:3",
+                    "resolution": "1024x768",
+                    "fail_unit_ids": ["shot_02_edit"],
+                },
+            },
+        },
+    )
+
+    manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    assert manifest["items"][0]["profile"]["options"]["aspect_ratio"] == "16:9"
+    assert manifest["items"][1]["profile"]["options"]["aspect_ratio"] == "4:3"
+    assert "api_key" not in json.dumps(manifest["items"][1]["profile"])
+    assert "sk-edit-secret" not in json.dumps(manifest)
+
+    exec_res = adapter_loader.execute_run(project_dir, manifest["run_id"], studio_root=REPO_ROOT)
+    assert exec_res["status"] == "partial_succeeded"
+    assert exec_res["items"][0]["item_status"] == "succeeded"
+    assert exec_res["items"][1]["item_status"] == "failed"
+
+    sync_res = adapter_loader.sync_run(project_dir, manifest["run_id"], studio_root=REPO_ROOT)
+    assert sync_res["published"] == ["shot_01_kf"]
+    assert sync_res["skipped"] == ["shot_02_edit"]
+    meta = read_json(project_dir / "outputs" / "shot_01_kf" / "v001" / "meta.json")
+    assert meta["resolved"]["aspect_ratio"] == "16:9"
+
+
+def test_authorization_rejects_model_mismatch_on_inherit_and_execute(tmp_path: Path) -> None:
+    """授权记录绑定 model 后，继承或执行时切换模型必须抛出 AuthorizationError。"""
+    import adapter_loader
+    import state_machine
+    from studio_paths import atomic_write_json, read_json
+
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[_make_unit("shot_01_kf")],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "is_paid": True,
+                "model": "model-v1",
+                "options": {"resolution": "1280x720"},
+            }
+        },
+    )
+
+    run1 = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    auth = adapter_loader.authorize_run(project_dir, run1["run_id"], max_dispatches=3, note="绑定 model-v1")
+    assert auth["model"] == "model-v1"
+
+    adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    state_machine.apply_critic_result(
+        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+    )
+
+    # 切换模型后尝试继承原授权 -> 必须拒绝
+    proj = read_json(project_dir / "project.json")
+    proj["engine_profiles"]["image_generation"]["model"] = "model-v2"
+    atomic_write_json(project_dir / "project.json", proj)
+
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.compile_run(
+            project_dir,
+            inherit_authorization_id=auth["authorization_id"],
+            studio_root=REPO_ROOT,
+        )
+
+    # 篡改待执行 manifest 内子项模型后执行 -> 同样必须拒绝
+    proj["engine_profiles"]["image_generation"]["model"] = "model-v1"
+    atomic_write_json(project_dir / "project.json", proj)
+    run2 = adapter_loader.compile_run(
+        project_dir,
+        inherit_authorization_id=auth["authorization_id"],
+        studio_root=REPO_ROOT,
+    )
+    run2_path = project_dir / "work" / "runs" / run2["run_id"] / "manifest.json"
+    run2_data = read_json(run2_path)
+    run2_data["items"][0]["profile"]["model"] = "model-v2"
+    atomic_write_json(run2_path, run2_data)
+
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.execute_run(project_dir, run2["run_id"], studio_root=REPO_ROOT)
