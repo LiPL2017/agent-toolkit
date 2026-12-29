@@ -219,12 +219,10 @@ def test_project_lock_exclusive_and_clean_release(tmp_path: Path) -> None:
 
 
 def test_domain_packs_valid_minimal_schemas() -> None:
-    """film-commercial（M2）与 report-brief（M1 夹具）领域声明必须合法且符合规范。"""
+    """film-commercial 领域声明必须合法且符合规范。"""
     film_path = REPO_ROOT / "domains" / "film-commercial" / "domain.json"
-    report_path = REPO_ROOT / "tests" / "fixtures" / "domains" / "report-brief" / "domain.json"
 
     assert film_path.is_file()
-    assert report_path.is_file()
 
     film = json.loads(film_path.read_text(encoding="utf-8"))
     assert film["schema_version"] == "1.0"
@@ -251,23 +249,3 @@ def test_domain_packs_valid_minimal_schemas() -> None:
     assert film_stages["video_production"]["gate"]["gate_kind"] == "artifact_lock"
     assert film_stages["post_delivery"].get("status_hint") != "planned"
     assert film_stages["post_delivery"]["gate"]["gate_kind"] == "delivery_accept"
-
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    assert report["schema_version"] == "1.0"
-    assert report["domain_id"] == "report-brief"
-    assert len(report["stages"]) >= 3
-
-    text_profile = report["default_engine_profiles"]["text_generation"]
-    assert text_profile["adapter"] == "mock_media"
-    assert text_profile["options"] == {"output_format": "markdown"}
-
-    report_stages = {s["id"]: s for s in report["stages"]}
-    assert report_stages["plan"]["gate"]["id"] == "gate_1_outline"
-    assert report_stages["plan"]["gate"]["gate_kind"] == "plan_approval"
-    assert report_stages["draft_production"]["critic"]["enabled"] is False
-    assert report_stages["draft_production"]["critic"]["max_auto_retries"] == 0
-    assert report_stages["draft_production"]["gate"]["id"] == "gate_2_drafts"
-    assert report_stages["draft_production"]["gate"]["gate_kind"] == "artifact_lock"
-    assert report_stages["final_delivery"]["ui_widget"] == "delivery_view"
-    assert report_stages["final_delivery"]["gate"]["id"] == "gate_3_delivery"
-    assert report_stages["final_delivery"]["gate"]["gate_kind"] == "delivery_accept"

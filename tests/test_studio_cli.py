@@ -9,11 +9,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import write_text_domain_fixture
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CLI_PATH = REPO_ROOT / "skills" / "studio-orchestrator" / "scripts" / "studio_cli.py"
 SCRIPTS_DIR = REPO_ROOT / "skills" / "studio-orchestrator" / "scripts"
-EXTRA_DOMAINS_DIR = REPO_ROOT / "tests" / "fixtures" / "domains"
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -53,9 +53,10 @@ def _write_json(path: Path, payload: dict) -> Path:
     return path
 
 
-def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
-    """T15：通过真实 CLI 子进程跑通非图片领域 report-brief 的完整闭环。"""
-    proj_dir = tmp_path / "report_proj"
+def test_t15_text_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
+    """T15：通过真实 CLI 子进程跑通非图片领域 text-brief 的完整闭环。"""
+    extra_domains_dir = write_text_domain_fixture(tmp_path / "extra_domains")
+    proj_dir = tmp_path / "text_proj"
 
     # 1. init 初始化非图片领域项目
     init_res = _parse_json_stdout(
@@ -65,7 +66,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--name",
                 "行业简报测试",
                 "--domain",
-                "report-brief",
+                "text-brief",
                 "--project-dir",
                 str(proj_dir),
                 "--brief",
@@ -73,11 +74,11 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
-    assert init_res["project"]["domain_id"] == "report-brief"
+    assert init_res["project"]["domain_id"] == "text-brief"
     assert init_res["project"]["project_revision"] == 1
 
     # 2. commit 提交含 text_generation 单元 sec_01 的规划方案
@@ -175,7 +176,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
@@ -192,7 +193,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
@@ -228,7 +229,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
@@ -269,7 +270,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
@@ -289,7 +290,7 @@ def test_t15_report_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
     )
@@ -732,6 +733,7 @@ def test_cli_serve_dispatches_to_lazy_web_server(
     assert studio_cli.main(["serve", "--project-dir", str(proj_dir), "--stop"]) == 0
     assert json.loads(capsys.readouterr().out)["stopped"] is True
 
+    extra_domains_dir = tmp_path / "extra_domains"
     assert (
         studio_cli.main(
             [
@@ -743,7 +745,7 @@ def test_cli_serve_dispatches_to_lazy_web_server(
                 "--studio-root",
                 str(REPO_ROOT),
                 "--extra-domains-dir",
-                str(EXTRA_DOMAINS_DIR),
+                str(extra_domains_dir),
             ]
         )
         == 0
@@ -752,5 +754,5 @@ def test_cli_serve_dispatches_to_lazy_web_server(
     assert calls == [
         ("status", proj_dir.resolve()),
         ("stop", proj_dir.resolve()),
-        ("run", proj_dir.resolve(), 120.0, REPO_ROOT.resolve(), EXTRA_DOMAINS_DIR.resolve()),
+        ("run", proj_dir.resolve(), 120.0, REPO_ROOT.resolve(), extra_domains_dir.resolve()),
     ]

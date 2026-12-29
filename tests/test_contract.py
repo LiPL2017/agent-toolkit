@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import write_text_domain_fixture
 
 # 将 skills/studio-orchestrator/scripts 加入模块搜索路径
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -434,18 +435,18 @@ def test_domain_loading_and_depends_on_propagation_and_stage_reopen(
         "post_delivery",
     ]
 
-    # extra_domains_dir 支持加载测试领域包 report-brief
-    extra_dir = REPO_ROOT / "tests" / "fixtures" / "domains"
-    report_dir = tmp_path / "brief_proj"
-    report_proj, _ = contract.init_project(
-        report_dir,
+    # extra_domains_dir 支持加载临时非图片测试领域包 text-brief
+    extra_dir = write_text_domain_fixture(tmp_path / "extra_domains")
+    brief_dir = tmp_path / "brief_proj"
+    brief_proj, _ = contract.init_project(
+        brief_dir,
         project_name="研究简报",
-        domain_id="report-brief",
+        domain_id="text-brief",
         studio_root=REPO_ROOT,
         extra_domains_dir=extra_dir,
     )
-    assert report_proj["current_stage_id"] == "intake"
-    assert [s["status"] for s in report_proj["stages"]] == [
+    assert brief_proj["current_stage_id"] == "intake"
+    assert [s["status"] for s in brief_proj["stages"]] == [
         "in_progress",
         "pending",
         "pending",

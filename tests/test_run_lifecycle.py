@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import write_text_domain_fixture
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "skills" / "studio-orchestrator" / "scripts"
-EXTRA_DOMAINS_DIR = REPO_ROOT / "tests" / "fixtures" / "domains"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -599,10 +599,11 @@ def test_non_critic_stage_auto_advances_to_awaiting_human_and_cancel_releases_ex
     import adapter_loader
     from studio_paths import read_json
 
+    extra_domains_dir = write_text_domain_fixture(tmp_path / "extra_domains")
     project_dir, _, _ = _seed_project(
         tmp_path,
-        domain_id="report-brief",
-        extra_domains_dir=EXTRA_DOMAINS_DIR,
+        domain_id="text-brief",
+        extra_domains_dir=extra_domains_dir,
         current_stage_id="draft_production",
         units=[_make_unit("sec_01", stage_id="draft_production", capability="text_generation")],
     )
@@ -610,7 +611,7 @@ def test_non_critic_stage_auto_advances_to_awaiting_human_and_cancel_releases_ex
     run1 = adapter_loader.compile_run(
         project_dir,
         studio_root=REPO_ROOT,
-        extra_domains_dir=EXTRA_DOMAINS_DIR,
+        extra_domains_dir=extra_domains_dir,
     )
     assert run1["items"][0]["expected_artifacts"][0]["filename"] == "primary.md"
     cancelled = adapter_loader.cancel_run(project_dir, run1["run_id"])
@@ -621,7 +622,7 @@ def test_non_critic_stage_auto_advances_to_awaiting_human_and_cancel_releases_ex
     run2 = adapter_loader.compile_run(
         project_dir,
         studio_root=REPO_ROOT,
-        extra_domains_dir=EXTRA_DOMAINS_DIR,
+        extra_domains_dir=extra_domains_dir,
     )
     assert run2["run_id"] == "run_0002"
     adapter_loader.execute_run(project_dir, run2["run_id"], studio_root=REPO_ROOT)
@@ -629,7 +630,7 @@ def test_non_critic_stage_auto_advances_to_awaiting_human_and_cancel_releases_ex
         project_dir,
         run2["run_id"],
         studio_root=REPO_ROOT,
-        extra_domains_dir=EXTRA_DOMAINS_DIR,
+        extra_domains_dir=extra_domains_dir,
     )
     assert sync_res["published"] == ["sec_01"]
     assert (project_dir / "outputs" / "sec_01" / "v001" / "primary.md").is_file()
