@@ -51,6 +51,7 @@ _DEFAULT_EXPECTED_ARTIFACTS: list[dict[str, str]] = [
 
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
+_INVALID_URL_SENTINEL = "__INVALID_URL__"
 _CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)\S+")
@@ -148,7 +149,10 @@ def _sanitize_value(value: Any) -> Any:
                     cleaned[key] = _INVALID_API_KEY_ENV_SENTINEL
                 continue
             if normalized in _URL_FIELDS and isinstance(val, str):
-                cleaned[key] = _sanitize_url(val)
+                cleaned_url = _sanitize_url(val)
+                cleaned[key] = (
+                    cleaned_url if cleaned_url is not None else _INVALID_URL_SENTINEL
+                )
                 continue
             cleaned[key] = _sanitize_value(val)
         return cleaned
@@ -247,6 +251,8 @@ def _resolve_endpoint(
     base_url: str | None,
 ) -> str | None:
     """计算脱敏后的目标 HTTP API 端点 URL（不含任何查询参数）。"""
+    if base_url == _INVALID_URL_SENTINEL:
+        return None
     if provider == "openai_compatible":
         base = base_url or _DEFAULT_OPENAI_BASE_URL
         suffix = "/v1/images/edits" if capability == "single_image_edit" else "/v1/images/generations"
@@ -494,8 +500,13 @@ class DirectModelAdapter(BaseAdapter):
             provider = str(provider_raw) if isinstance(provider_raw, str) and provider_raw else None
             model_raw = _extract_profile_field(item_profile, "model")
             model = str(model_raw) if isinstance(model_raw, str) and model_raw else None
-            base_url = _sanitize_url(_extract_profile_field(item_profile, "base_url"))
-            endpoint = _resolve_endpoint(provider, capability, model, base_url)
+            raw_base_url = _extract_profile_field(item_profile, "base_url")
+            if raw_base_url is None:
+                base_url = None
+            else:
+                sanitized_base = _sanitize_url(raw_base_url)
+                base_url = sanitized_base if sanitized_base is not None else _INVALID_URL_SENTINEL
+            endpoint = _resolve_endpoint(provider or None, capability, model, base_url)
             raw_env_name = _extract_profile_field(item_profile, "api_key_env")
             if raw_env_name is None:
                 api_key_env = _DEFAULT_API_KEY_ENV.get(provider) if provider else None

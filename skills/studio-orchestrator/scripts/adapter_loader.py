@@ -94,6 +94,7 @@ _CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
+_INVALID_URL_SENTINEL = "__INVALID_URL__"
 _URL_FIELDS: frozenset[str] = frozenset({"base_url", "api_url", "endpoint", "endpoint_url"})
 _SECRET_EXACT_KEYS: frozenset[str] = frozenset(
     {
@@ -248,7 +249,11 @@ def _sanitize_profile(value: Any) -> Any:
                         sanitized[k] = _INVALID_API_KEY_ENV_SENTINEL
                     continue
                 if normalized in _URL_FIELDS and isinstance(v, str):
-                    sanitized[k] = _strip_url_credentials(v)
+                    cleaned_url = _strip_url_credentials(v)
+                    # 非法或非 http(s) URL 替换为哨兵，防止泄漏凭证且阻止运行时静默回退至公网默认端点
+                    sanitized[k] = (
+                        cleaned_url if cleaned_url is not None else _INVALID_URL_SENTINEL
+                    )
                     continue
             sanitized[k] = _sanitize_profile(v)
         return sanitized

@@ -957,9 +957,14 @@ def test_direct_model_preserves_explicit_response_seed_only(
         assert by_id["shot_no_seed"]["seed"] is None
 
 
-def test_adapter_loader_drops_malformed_and_non_http_url_credentials(tmp_path: Path) -> None:
-    """_strip_url_credentials 与 compile_run 必须丢弃非 http(s) 或畸形 URL，防止凭证写入 manifest.json。"""
+def test_adapter_loader_drops_malformed_and_non_http_url_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_strip_url_credentials 与 compile_run 必须将非 http(s) 或畸形 URL 替换为哨兵并失败关闭。"""
     import adapter_loader
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-must-not-hit-public-openai")
 
     assert adapter_loader._strip_url_credentials("api.example.com?key=sk-typo-1") is None
     assert adapter_loader._strip_url_credentials("ftp://user:pass@host/path") is None
@@ -986,10 +991,23 @@ def test_adapter_loader_drops_malformed_and_non_http_url_credentials(tmp_path: P
         },
     )
     manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
-    manifest_text = (
-        project_dir / "work" / "runs" / manifest["run_id"] / "manifest.json"
-    ).read_text(encoding="utf-8")
+    run_id = manifest["run_id"]
+    run_dir = project_dir / "work" / "runs" / run_id
+    manifest_text = (run_dir / "manifest.json").read_text(encoding="utf-8")
+    jobs_text = (run_dir / "direct_jobs.json").read_text(encoding="utf-8")
     assert "secret-pass-999" not in manifest_text
     assert "sk-typo-secret-777" not in manifest_text
-    assert manifest["profile"]["base_url"] is None
-    assert manifest["profile"]["options"]["endpoint_url"] is None
+    assert "secret-pass-999" not in jobs_text
+    assert "sk-typo-secret-777" not in jobs_text
+    assert manifest["profile"]["base_url"] == "__INVALID_URL__"
+    assert manifest["profile"]["options"]["endpoint_url"] == "__INVALID_URL__"
+    jobs_data = json.loads(jobs_text)
+    assert jobs_data["jobs"][0]["base_url"] == "__INVALID_URL__"
+    assert jobs_data["jobs"][0]["endpoint"] is None
+
+    # 即使宿主存在默认 OPENAI_API_KEY，非法 base_url 也必须失败关闭，严禁静默回退至公网默认端点
+    adapter_loader.authorize_run(project_dir, run_id, max_dispatches=1)
+    exec_res = adapter_loader.execute_run(project_dir, run_id, studio_root=REPO_ROOT)
+    assert exec_res["status"] == "failed"
+    assert exec_res["items"][0]["item_status"] == "failed"
+    assert exec_res["items"][0]["error"] == "invalid_base_url"
