@@ -155,7 +155,21 @@ def _check_overlay(
 
     has_in = "in_sec" in overlay and overlay["in_sec"] is not None
     has_out = "out_sec" in overlay and overlay["out_sec"] is not None
-    if has_in and has_out:
+    if has_in and not has_out:
+        in_sec = overlay["in_sec"]
+        if not (_is_finite_number(in_sec) and in_sec >= 0):
+            errors.append(
+                f"单元 {unit_id!r} 的 ext.commercial.overlay.in_sec 非法: "
+                f"in_sec={in_sec!r}（须为大于等于 0 的有限数值）"
+            )
+    elif has_out and not has_in:
+        out_sec = overlay["out_sec"]
+        if not (_is_finite_number(out_sec) and out_sec >= 0):
+            errors.append(
+                f"单元 {unit_id!r} 的 ext.commercial.overlay.out_sec 非法: "
+                f"out_sec={out_sec!r}（须为大于等于 0 的有限数值）"
+            )
+    elif has_in and has_out:
         in_sec = overlay["in_sec"]
         out_sec = overlay["out_sec"]
         if not _is_finite_number(in_sec) or not _is_finite_number(out_sec):

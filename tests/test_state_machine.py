@@ -637,7 +637,7 @@ def test_t22_reopen_approved_stage_on_post_approval_rework(tmp_path: Path) -> No
         current_stage_id="keyframe_production",
     )
 
-    # 锁定全部单元 -> keyframe_production 自动变为 approved
+    # 锁定全部单元 -> keyframe_production 自动变为 approved，并推进至下一个活跃阶段 video_production
     lock_res = state_machine.apply_review(
         project_dir,
         {
@@ -655,7 +655,7 @@ def test_t22_reopen_approved_stage_on_post_approval_rework(tmp_path: Path) -> No
     after_lock = read_json(project_dir / "project.json")
     kf_stage = next(s for s in after_lock["stages"] if s["id"] == "keyframe_production")
     assert kf_stage["status"] == "approved"
-    assert lock_res["current_stage_id"] == "keyframe_production"
+    assert lock_res["current_stage_id"] == "video_production"
 
     # 对 shot_02_kf 发起返工 -> 阶段重新打开，shot_01_kf 保持 locked，shot_02_kf 变 rework 且重置重试计数，shot_03_kf 变 stale
     rework_res = state_machine.apply_review(

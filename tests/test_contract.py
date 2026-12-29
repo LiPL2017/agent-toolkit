@@ -424,12 +424,14 @@ def test_domain_loading_and_depends_on_propagation_and_stage_reopen(
     with pytest.raises(SecurityError):
         contract.load_domain("../evil", studio_root=REPO_ROOT)
 
-    # film-commercial 过滤 planned 阶段后只保留 3 个活跃阶段
+    # film-commercial 已激活全部 5 个阶段
     film = contract.load_domain("film-commercial", studio_root=REPO_ROOT)
     assert [s["id"] for s in contract.active_stages(film)] == [
         "intake",
         "plan",
         "keyframe_production",
+        "video_production",
+        "post_delivery",
     ]
 
     # extra_domains_dir 支持加载测试领域包 report-brief

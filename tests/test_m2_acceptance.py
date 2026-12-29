@@ -562,15 +562,15 @@ def test_m2_full_commercial_workflow_validator_direct_http_host_native_and_t12(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验收 M2 完整商业广告工作流：3 位专家 Skill、领域校验插件、direct_model 双模式与 T12 串行分批。"""
-    # 1. 验证 domains/film-commercial/domain.json 声明的 3 位专家 Skill 均可解析且 Frontmatter 合规
+    # 1. 验证 domains/film-commercial/domain.json 声明的全部活跃阶段专家 Skill 均可解析且 Frontmatter 合规
     domain = load_domain("film-commercial", studio_root=REPO_ROOT)
     active_declared_skills = {
         skill
         for stage in active_stages(domain)
         for skill in (stage.get("skills") or [])
     }
-    assert active_declared_skills == EXPECTED_SPECIALIST_SKILLS
-    for skill_name in sorted(EXPECTED_SPECIALIST_SKILLS):
+    assert EXPECTED_SPECIALIST_SKILLS.issubset(active_declared_skills)
+    for skill_name in sorted(active_declared_skills):
         skill_md = SKILLS_DIR / skill_name / "SKILL.md"
         assert skill_md.is_file(), f"缺少专家 Skill 文件: {skill_md}"
         frontmatter = _parse_frontmatter(skill_md)

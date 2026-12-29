@@ -52,7 +52,7 @@ def _extract_json_blocks(markdown_text: str) -> list[dict]:
 
 
 def test_film_skills_exist_with_valid_frontmatter_and_match_domain_active_stages() -> None:
-    """3 个专家 SKILL.md 必须存在、frontmatter 合规，并与 domain.json 活跃阶段声明完全对齐。"""
+    """全部 6 个专家 SKILL.md 必须存在、frontmatter 合规，并与 domain.json 活跃阶段声明完全对齐。"""
     import contract
 
     domain = contract.load_domain("film-commercial", studio_root=REPO_ROOT)
@@ -60,9 +60,14 @@ def test_film_skills_exist_with_valid_frontmatter_and_match_domain_active_stages
     for stage in contract.active_stages(domain):
         declared_active_skills.update(stage.get("skills") or [])
 
-    assert declared_active_skills == set(SPECIALIST_SKILLS)
+    all_expected_skills = set(SPECIALIST_SKILLS) | {
+        "film-motion-director",
+        "film-sound-designer",
+        "film-post-editor",
+    }
+    assert declared_active_skills == all_expected_skills
 
-    for skill_name in SPECIALIST_SKILLS:
+    for skill_name in sorted(all_expected_skills):
         skill_md = SKILLS_DIR / skill_name / "SKILL.md"
         assert skill_md.is_file(), f"缺少专家 Skill 文件: {skill_md}"
         meta = _parse_frontmatter(skill_md)
