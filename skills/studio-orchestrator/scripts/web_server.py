@@ -719,6 +719,7 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
             raw_len = self.headers.get("Content-Length")
             if raw_len is None:
                 if allow_empty:
+                    self._body_consumed = True
                     return b""
                 raise _HttpError(411, "缺少 Content-Length 请求头")
             try:
@@ -730,8 +731,31 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
             if content_length > max_bytes:
                 raise _HttpError(413, f"请求体超过允许上限（{max_bytes // (1024 * 1024)} MB）")
             if content_length == 0:
+                self._body_consumed = True
                 return b""
-            return self.rfile.read(content_length)
+            data = self.rfile.read(content_length)
+            self._body_consumed = True
+            return data
+
+        def _drain_small_unread_body(self, max_bytes: int = 65536) -> None:
+            """丢弃未读取的小体积 POST 请求体，防止 Windows 关连触发 TCP RST。"""
+            if getattr(self, "_body_consumed", False):
+                return
+            if (self.headers.get("Transfer-Encoding") or "").strip():
+                return
+            raw_len = self.headers.get("Content-Length")
+            if not raw_len:
+                return
+            try:
+                content_length = int(raw_len.strip())
+            except ValueError:
+                return
+            if 0 < content_length <= max_bytes:
+                try:
+                    self.rfile.read(content_length)
+                except OSError:
+                    return
+                self._body_consumed = True
 
         def _send_bytes(
             self,
@@ -757,6 +781,8 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             if data:
                 self.wfile.write(data)
+            if close_connection:
+                self.wfile.flush()
 
         def _send_json(
             self,
@@ -816,6 +842,7 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
                 self._send_json(500, {"error": "服务器内部错误"}, close_connection=True)
 
         def do_POST(self) -> None:  # noqa: N802
+            self._body_consumed = False
             try:
                 self._check_write_auth()
                 self._studio_server.touch_activity()
@@ -834,18 +861,24 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
 
                 raise _HttpError(404, "未找到请求的接口")
             except _ReviewConflict as exc:
+                self._drain_small_unread_body()
                 self._send_json(409, {"error": str(exc)}, close_connection=True)
             except _HttpError as exc:
+                if exc.status != 413:
+                    self._drain_small_unread_body()
                 self._send_json(
                     exc.status,
                     {"error": exc.message},
                     close_connection=(exc.status in (400, 403, 409, 411, 413)),
                 )
             except SecurityError as exc:
+                self._drain_small_unread_body()
                 self._send_json(403, {"error": str(exc)}, close_connection=True)
             except StudioError as exc:
+                self._drain_small_unread_body()
                 self._send_json(400, {"error": str(exc)}, close_connection=True)
             except Exception:
+                self._drain_small_unread_body()
                 self._send_json(500, {"error": "服务器内部错误"}, close_connection=True)
 
         def _serve_index(self) -> None:
@@ -1304,17 +1337,23 @@ def run_server_blocking(
 
     prev_sigterm = None
     installed_sigterm = False
+    pending_stop: list[str] = []
+
+    def _on_sigterm(_signum: int, _frame: Any) -> None:
+        # 信号处理器内仅置位无锁标志，严禁直接调用 handle.stop() 以防锁重入死锁
+        if not pending_stop:
+            pending_stop.append("signal_term")
+
     if threading.current_thread() is threading.main_thread() and hasattr(signal, "SIGTERM"):
         prev_sigterm = signal.getsignal(signal.SIGTERM)
-        signal.signal(
-            signal.SIGTERM,
-            lambda _signum, _frame: handle.stop(reason="signal_term"),
-        )
+        signal.signal(signal.SIGTERM, _on_sigterm)
         installed_sigterm = True
 
     try:
-        while not handle._stopped_event.is_set():
+        while not handle._stopped_event.is_set() and not pending_stop:
             handle._stopped_event.wait(timeout=0.25)
+        if pending_stop:
+            handle.stop(reason=pending_stop[0])
     except KeyboardInterrupt:
         handle.stop(reason="keyboard_interrupt")
     finally:

@@ -41,9 +41,25 @@
   const appState = {
     data: null,
     selectedStageId: null,
+    lastFooterStageId: null,
     draftDecisions: {},
     selectedFile: null,
   };
+
+  function resetCopyPanel() {
+    const copyPanel = document.getElementById("copy-panel");
+    const copyInput = document.getElementById("copy-instruction-input");
+    const copyStatus = document.getElementById("copy-status");
+    if (copyPanel) copyPanel.classList.add("hidden");
+    if (copyInput) copyInput.value = "";
+    if (copyStatus) copyStatus.textContent = "";
+  }
+
+  function updateDecisionChipClasses(chipEntries, selectedValue) {
+    chipEntries.forEach(({ chip, opt }) => {
+      chip.classList.toggle(opt.cls, opt.value === selectedValue);
+    });
+  }
 
   function getStudioToken() {
     const meta = document.querySelector('meta[name="studio-token"]');
@@ -193,8 +209,11 @@
         el("div", "stage-step-title", stage.title_plain || stage.id)
       );
       btn.addEventListener("click", () => {
-        appState.selectedStageId = stage.id;
-        renderAll();
+        if (appState.selectedStageId !== stage.id) {
+          appState.selectedStageId = stage.id;
+          resetCopyPanel();
+          renderAll();
+        }
       });
       bar.appendChild(btn);
     });
@@ -281,9 +300,16 @@
 
     dropzone.appendChild(dropTitle);
     dropzone.appendChild(dropHint);
-    dropzone.appendChild(fileInput);
 
-    dropzone.addEventListener("click", () => fileInput.click());
+    // fileInput 置于 dropzone 外部并阻止事件冒泡，杜绝 click() 递归触发栈溢出
+    fileInput.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+    dropzone.addEventListener("click", (e) => {
+      if (e.target !== fileInput) {
+        fileInput.click();
+      }
+    });
     dropzone.addEventListener("dragover", (e) => {
       e.preventDefault();
       dropzone.classList.add("dragover");
@@ -374,6 +400,7 @@
     });
 
     formCol.appendChild(dropzone);
+    formCol.appendChild(fileInput);
     formCol.appendChild(roleLabel);
     formCol.appendChild(roleSelect);
     formCol.appendChild(noteLabel);
@@ -510,6 +537,7 @@
         );
 
         const row = el("div", "decision-row");
+        const chipEntries = [];
         [
           { value: "approve_plan", label: "认可方案", cls: "selected-pass" },
           { value: "rework", label: "需要调整", cls: "selected-rework" },
@@ -525,11 +553,12 @@
           radio.checked = dec.action === opt.value;
           radio.addEventListener("change", () => {
             dec.action = opt.value;
+            updateDecisionChipClasses(chipEntries, opt.value);
             syncGateDecisionSuggestion();
-            renderAll();
           });
           chip.appendChild(radio);
           chip.appendChild(el("span", "", opt.label));
+          chipEntries.push({ chip, opt });
           row.appendChild(chip);
         });
         card.appendChild(row);
@@ -719,6 +748,7 @@
           });
         }
         const decRow = el("div", "decision-row");
+        const chipEntries = [];
         options.forEach((opt) => {
           const chip = el(
             "label",
@@ -733,11 +763,12 @@
             dec.action = opt.value;
             dec.artifact_revision =
               typeof unit.current_revision === "number" ? unit.current_revision : 0;
+            updateDecisionChipClasses(chipEntries, opt.value);
             syncGateDecisionSuggestion();
-            renderAll();
           });
           chip.appendChild(radio);
           chip.appendChild(el("span", "", opt.label));
+          chipEntries.push({ chip, opt });
           decRow.appendChild(chip);
         });
         card.appendChild(decRow);
@@ -748,13 +779,16 @@
           const active = dec.tags.includes(tag);
           const tBtn = el("button", "tag-btn" + (active ? " active" : ""), tag);
           tBtn.type = "button";
+          tBtn.setAttribute("aria-pressed", String(active));
           tBtn.addEventListener("click", () => {
-            if (dec.tags.includes(tag)) {
-              dec.tags = dec.tags.filter((t) => t !== tag);
-            } else {
+            const nextActive = !dec.tags.includes(tag);
+            if (nextActive) {
               dec.tags = dec.tags.concat([tag]);
+            } else {
+              dec.tags = dec.tags.filter((t) => t !== tag);
             }
-            renderAll();
+            tBtn.classList.toggle("active", nextActive);
+            tBtn.setAttribute("aria-pressed", String(nextActive));
           });
           tagRow.appendChild(tBtn);
         });
@@ -822,9 +856,29 @@
           card.appendChild(link);
         }
         if (item.unit_id) {
-          const rwBtn = el("button", "btn btn-secondary", "申请对该项定向返工");
+          const dKey = decisionKey(stageId, item.unit_id);
+          const reworkBadge = el("span", "pill status-pill-rework", "已标记定向返工");
+          const rwBtn = el("button", "btn btn-secondary", "");
           rwBtn.type = "button";
+
+          const syncReworkUi = () => {
+            const existing = appState.draftDecisions[dKey];
+            const queued = Boolean(existing && existing.action === "rework");
+            reworkBadge.classList.toggle("hidden", !queued);
+            rwBtn.textContent = queued ? "取消对该项定向返工" : "申请对该项定向返工";
+            rwBtn.classList.toggle("btn-rework-active", queued);
+            rwBtn.classList.toggle("btn-secondary", !queued);
+            rwBtn.setAttribute("aria-pressed", String(queued));
+          };
+
           rwBtn.addEventListener("click", () => {
+            const existing = appState.draftDecisions[dKey];
+            if (existing && existing.action === "rework") {
+              delete appState.draftDecisions[dKey];
+              syncReworkUi();
+              syncGateDecisionSuggestion();
+              return;
+            }
             const targetUnit = (data.units || []).find(
               (u) => u.id === item.unit_id
             );
@@ -832,16 +886,19 @@
               targetUnit && typeof targetUnit.current_revision === "number"
                 ? targetUnit.current_revision
                 : 0;
-            appState.draftDecisions[decisionKey(stageId, item.unit_id)] = {
+            appState.draftDecisions[dKey] = {
               action: "rework",
               tags: [],
               comment_plain: "从交付页发起定向返工",
               artifact_revision: rev,
             };
-            document.getElementById("gate-decision-select").value =
-              "rework_requested";
+            syncReworkUi();
+            syncGateDecisionSuggestion();
             document.getElementById("global-comment").focus();
           });
+
+          syncReworkUi();
+          card.appendChild(reworkBadge);
           card.appendChild(rwBtn);
         }
         list.appendChild(card);
@@ -884,9 +941,15 @@
     const footer = document.getElementById("review-footer");
     if (!activeStage || !activeStage.gate || !activeStage.gate.id) {
       footer.classList.add("hidden");
+      appState.lastFooterStageId = activeStage ? activeStage.id : null;
       return;
     }
     footer.classList.remove("hidden");
+    // 切换阶段或首次进入带门禁阶段时同步默认结论建议，避免残留上一阶段下拉状态
+    if (appState.lastFooterStageId !== activeStage.id) {
+      syncGateDecisionSuggestion();
+      appState.lastFooterStageId = activeStage.id;
+    }
   }
 
   function renderAll() {

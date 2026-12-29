@@ -264,6 +264,16 @@ body {
   background: var(--surface-muted);
 }
 
+.btn-rework-active {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.btn-rework-active:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
 .field-group {
   display: flex;
   flex-direction: column;

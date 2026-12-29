@@ -512,3 +512,73 @@ def test_web_server_status_reuse_stop_and_idle_timeout(tmp_path: Path) -> None:
     assert result_holder["res"]["running"] is False
     assert result_holder["res"]["reason"] == "idle_timeout"
     assert not (idle_proj / "work" / "server.json").exists()
+
+
+def test_sigterm_handler_defers_stop_without_calling_stop_in_signal_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SIGTERM 处理器只能置位退出标志，严禁在信号上下文直接调用 handle.stop()。"""
+    import signal
+
+    proj_dir = tmp_path / "sigterm_proj"
+    _make_sample_project(proj_dir, name="sigterm_proj")
+
+    captured: dict[str, Any] = {}
+    real_signal = signal.signal
+    orig_stop = web_server.StudioServerHandle.stop
+    in_handler = {"flag": False}
+    stop_called_in_handler = {"flag": False}
+
+    def _fake_signal(sig: int, handler: Any) -> Any:
+        if sig == signal.SIGTERM and callable(handler):
+            captured["handler"] = handler
+            return signal.SIG_DFL
+        return real_signal(sig, handler)
+
+    def _spy_stop(self: web_server.StudioServerHandle, *, reason: str = "stopped") -> None:
+        if in_handler["flag"]:
+            stop_called_in_handler["flag"] = True
+        orig_stop(self, reason=reason)
+
+    monkeypatch.setattr(signal, "signal", _fake_signal)
+    monkeypatch.setattr(web_server.StudioServerHandle, "stop", _spy_stop)
+
+    # 在后台线程异步触发被捕获的信号处理器，验证主等待循环能安全接管停机
+    def _trigger_later() -> None:
+        deadline = time.monotonic() + 3.0
+        while "handler" not in captured and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert "handler" in captured
+        in_handler["flag"] = True
+        try:
+            captured["handler"](signal.SIGTERM, None)
+        finally:
+            in_handler["flag"] = False
+
+    trigger = threading.Thread(target=_trigger_later, daemon=True)
+    trigger.start()
+    result = web_server.run_server_blocking(
+        proj_dir, idle_timeout_sec=30.0, studio_root=REPO_ROOT
+    )
+    trigger.join(timeout=2.0)
+
+    assert stop_called_in_handler["flag"] is False
+    assert result["running"] is False
+    assert result["reason"] == "signal_term"
+    assert not (proj_dir / "work" / "server.json").exists()
+
+
+def test_viewer_app_js_regression_guards() -> None:
+    """前端回归校验：fileInput 独立于 dropzone、切换阶段重置复制栏且交互不触发整页重绘。"""
+    js_text = (VIEWER_DIR / "app.js").read_text(encoding="utf-8")
+    assert "dropzone.appendChild(fileInput)" not in js_text
+    assert "formCol.appendChild(fileInput)" in js_text
+    assert "e.target !== fileInput" in js_text
+    assert "e.stopPropagation()" in js_text
+    assert "updateDecisionChipClasses(" in js_text
+    assert "resetCopyPanel()" in js_text
+    assert "btn-rework-active" in js_text
+    assert "已标记定向返工" in js_text
+    assert "取消对该项定向返工" in js_text
+    assert ".innerHTML" not in js_text
+
