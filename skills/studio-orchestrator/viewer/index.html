@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="studio-token" content="">
+  <title>项目审阅面板</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-header">
+      <div class="header-main">
+        <div class="brand-row">
+          <span class="domain-badge" id="domain-badge">加载中</span>
+          <span class="rev-badge" id="rev-badge">第 - 版</span>
+        </div>
+        <h1 class="project-title" id="project-title">正在连接本地审阅服务...</h1>
+        <p class="project-brief" id="project-brief"></p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary" id="refresh-btn">刷新最新状态</button>
+      </div>
+    </header>
+
+    <div class="notice-banner notice-warning hidden" id="intake-banner" role="status">
+      <strong class="notice-title">检测到新的参考素材等待处理</strong>
+      <span class="notice-text" id="intake-banner-text"></span>
+    </div>
+
+    <div class="notice-banner notice-error hidden" id="error-banner" role="alert">
+      <span id="error-banner-text"></span>
+    </div>
+
+    <nav class="stage-bar" id="stage-bar" aria-label="流程阶段"></nav>
+
+    <main class="main-content" id="main-content"></main>
+
+    <section class="review-footer hidden" id="review-footer" aria-label="提交审核">
+      <div class="footer-grid">
+        <div class="field-group">
+          <label class="field-label" for="global-comment">本轮总体意见（选填，用大白话写即可）</label>
+          <textarea
+            id="global-comment"
+            class="text-input"
+            rows="2"
+            placeholder="例如：整体质感很满意，第 2 个有点暗，请提亮一些"
+          ></textarea>
+        </div>
+        <div class="field-group footer-controls">
+          <label class="field-label" for="gate-decision-select">本轮结论</label>
+          <select id="gate-decision-select" class="select-input">
+            <option value="approved">通过 / 锁定</option>
+            <option value="rework_requested">部分或全部需要返工</option>
+            <option value="rejected">暂不通过</option>
+          </select>
+          <button type="button" class="btn btn-primary" id="submit-review-btn">提交本轮审核</button>
+        </div>
+      </div>
+
+      <div class="copy-panel hidden" id="copy-panel">
+        <div class="copy-panel-header">
+          <strong class="copy-panel-title">审核已记录，请复制下方指令发回聊天窗口继续处理</strong>
+          <span class="copy-status" id="copy-status"></span>
+        </div>
+        <div class="copy-panel-row">
+          <input type="text" class="copy-input" id="copy-instruction-input" readonly>
+          <button type="button" class="btn btn-secondary" id="copy-instruction-btn">一键复制指令</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
