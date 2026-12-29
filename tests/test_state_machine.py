@@ -781,3 +781,107 @@ def test_apply_review_recovers_bible_drift_for_new_review_but_not_replay(
     recovered_proj = read_json(project_dir / "project.json")
     assert recovered_proj["project_revision"] == rev_after_lock + 1
     assert recovered_proj["units"][0]["status"] == "stale"
+
+
+def test_gate1_plan_approval_boundaries_and_plan_adjustment_feedback(
+    tmp_path: Path,
+) -> None:
+    """Gate 1 拒绝 lock/accept_stale；plan_draft 收到 rework/revise_plan 保持草稿并记录反馈。"""
+    import state_machine
+    from studio_paths import read_json
+
+    project_dir, project, _ = _seed_project(
+        tmp_path,
+        units=[
+            _make_unit("shot_01_kf", status="plan_draft", current_revision=0),
+            _make_unit("shot_02_kf", status="plan_draft", current_revision=0),
+            _make_unit("shot_03_pending", status="pending", current_revision=0),
+        ],
+        intake_status="completed",
+        plan_status="awaiting_review",
+        kf_status="pending",
+        current_stage_id="plan",
+    )
+    start_rev = project["project_revision"]
+
+    # Gate 1 禁止 lock / accept_stale
+    for forbidden_action in ("lock", "accept_stale"):
+        with pytest.raises(state_machine.ReviewConflictError):
+            state_machine.apply_review(
+                project_dir,
+                {
+                    "review_id": f"rev_g1_forbid_{forbidden_action}",
+                    "gate_id": "gate_1_plan",
+                    "base_project_revision": start_rev,
+                    "gate_decision": "changes_requested",
+                    "unit_decisions": {
+                        "shot_01_kf": {"action": forbidden_action, "artifact_revision": 0},
+                    },
+                },
+                studio_root=REPO_ROOT,
+            )
+
+    # 非 plan_draft 单元禁止 revise_plan
+    with pytest.raises(state_machine.StateTransitionError):
+        state_machine.apply_review(
+            project_dir,
+            {
+                "review_id": "rev_g1_revise_non_draft",
+                "gate_id": "gate_1_plan",
+                "base_project_revision": start_rev,
+                "gate_decision": "rework_requested",
+                "unit_decisions": {
+                    "shot_03_pending": {"action": "revise_plan", "comment_plain": "非法"},
+                },
+            },
+            studio_root=REPO_ROOT,
+        )
+
+    # 非 plan_approval 门禁禁止 revise_plan
+    with pytest.raises(state_machine.ReviewConflictError):
+        state_machine.apply_review(
+            project_dir,
+            {
+                "review_id": "rev_g2_revise_forbidden",
+                "gate_id": "gate_2_keyframes",
+                "base_project_revision": start_rev,
+                "gate_decision": "rework_requested",
+                "unit_decisions": {
+                    "shot_01_kf": {"action": "revise_plan"},
+                },
+            },
+            studio_root=REPO_ROOT,
+        )
+
+    # Gate 1 同时提交 rework 与 revise_plan 反馈：保持 plan_draft、记录反馈且不误批准阶段
+    res = state_machine.apply_review(
+        project_dir,
+        {
+            "review_id": "rev_g1_feedback",
+            "gate_id": "gate_1_plan",
+            "base_project_revision": start_rev,
+            "gate_decision": "approved",
+            "unit_decisions": {
+                "shot_01_kf": {
+                    "action": "rework",
+                    "comment_plain": "开场镜头改成俯拍特写",
+                },
+                "shot_02_kf": {
+                    "action": "revise_plan",
+                    "comment_plain": "补充冷光轮廓描述",
+                },
+            },
+        },
+        studio_root=REPO_ROOT,
+    )
+    assert res["idempotent_replay"] is False
+    updated = read_json(project_dir / "project.json")
+    by_id = {u["id"]: u for u in updated["units"]}
+    assert by_id["shot_01_kf"]["status"] == "plan_draft"
+    assert by_id["shot_01_kf"]["lineage"]["last_rework_review_id"] == "rev_g1_feedback"
+    assert by_id["shot_01_kf"]["lineage"]["last_rework_comment_plain"] == "开场镜头改成俯拍特写"
+    assert by_id["shot_02_kf"]["status"] == "plan_draft"
+    assert by_id["shot_02_kf"]["lineage"]["last_rework_review_id"] == "rev_g1_feedback"
+    assert by_id["shot_02_kf"]["lineage"]["last_rework_comment_plain"] == "补充冷光轮廓描述"
+    plan_stage = next(s for s in updated["stages"] if s["id"] == "plan")
+    assert plan_stage["status"] == "awaiting_review"

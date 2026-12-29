@@ -318,12 +318,21 @@ def _validate_authorization_scope_and_quota(
         raise AuthorizationError(
             f"授权 {auth_id!r} 适配器不匹配: 期望 {auth_record.get('adapter')!r}，实际 {adapter_id!r}"
         )
-    auth_model = auth_record.get("model")
-    if auth_model is not None and models is not None:
-        mismatched = [m for m in models if m != auth_model]
+    raw_allowed_models = auth_record.get("allowed_models")
+    if isinstance(raw_allowed_models, list):
+        allowed_models_set = {
+            str(m) for m in raw_allowed_models if isinstance(m, str) and m
+        }
+    else:
+        auth_model = auth_record.get("model")
+        allowed_models_set = (
+            {auth_model} if isinstance(auth_model, str) and auth_model else set()
+        )
+    if allowed_models_set and models is not None:
+        mismatched = [m for m in models if m not in allowed_models_set]
         if mismatched:
             raise AuthorizationError(
-                f"授权 {auth_id!r} 模型不匹配: 期望 {auth_model!r}，实际 {mismatched!r}"
+                f"授权 {auth_id!r} 模型不匹配: 允许 {sorted(allowed_models_set)!r}，实际 {mismatched!r}"
             )
     allowed_units = set(auth_record.get("allowed_unit_ids") or [])
     outside = [uid for uid in unit_ids if uid not in allowed_units]
@@ -349,6 +358,7 @@ def _freeze_budget_auth(auth_record: dict[str, Any]) -> dict[str, Any]:
         "allowed_unit_ids": list(auth_record["allowed_unit_ids"]),
         "adapter": auth_record["adapter"],
         "model": auth_record.get("model"),
+        "allowed_models": list(auth_record.get("allowed_models") or []),
     }
 
 
@@ -553,7 +563,8 @@ def compile_run(
             adapter_id = profile.get("adapter")
             adapter = load_adapter(adapter_id, studio_root=studio_root)
             execution_mode = profile.get("execution_mode", adapter.execution_mode)
-            is_paid = bool(profile.get("is_paid", adapter.is_paid))
+            # 仅允许将免费适配器升级为付费，严禁 profile.is_paid=false 降级受信任付费适配器
+            is_paid = bool(adapter.is_paid) or bool(profile.get("is_paid", False))
             sanitized_profile = _sanitize_profile(profile)
             unit_profiles_sanitized[unit["id"]] = sanitized_profile
 
@@ -685,18 +696,29 @@ def authorize_run(
             raise RunLifecycleError(
                 f"仅允许为 prepared 批次授权，当前状态为 {manifest.get('status')!r}"
             )
+        existing_auth = manifest.get("budget_auth")
+        if (
+            isinstance(existing_auth, dict)
+            and existing_auth.get("free_exempt") is not True
+            and existing_auth.get("authorization_id")
+        ):
+            raise AuthorizationError(
+                f"批次 {run_id!r} 已冻结预算授权 {existing_auth['authorization_id']!r}，禁止重复授权"
+            )
 
         auth_path, auth_data = _load_authorizations(proj_dir)
         auth_id = _allocate_auth_id(auth_data)
         profile = manifest.get("profile") or {}
         manifest_items = manifest.get("items") or []
-        item_models = {
+        raw_item_models = [
             _extract_profile_model(
                 item.get("profile") if isinstance(item.get("profile"), dict) else profile
             )
             for item in manifest_items
-        }
-        model = next(iter(item_models)) if len(item_models) == 1 else None
+        ]
+        allowed_models = sorted({m for m in raw_item_models if m is not None})
+        unique_models = set(raw_item_models)
+        model = next(iter(unique_models)) if len(unique_models) == 1 else None
 
         auth_record: dict[str, Any] = {
             "authorization_id": auth_id,
@@ -704,6 +726,7 @@ def authorize_run(
             "allowed_unit_ids": [item["unit_id"] for item in manifest_items],
             "adapter": manifest["adapter"],
             "model": model,
+            "allowed_models": allowed_models,
             "max_dispatches": max_dispatches,
             "used_dispatches": 0,
             "note": note,
@@ -1197,6 +1220,10 @@ def sync_run(
             lineage["exempted_dependency_hash"] = None
             lineage["pre_stale_status"] = None
             lineage["published_count"] = int(lineage.get("published_count", 0)) + 1
+            lineage["resolved_adapter"] = meta_payload["adapter"]
+            lineage["resolved_provider"] = meta_payload["provider"]
+            lineage["resolved_model"] = meta_payload["model"]
+            lineage["resolved_seed"] = meta_payload["seed"]
             unit["status"] = "generated"
             item["synced"] = True
 

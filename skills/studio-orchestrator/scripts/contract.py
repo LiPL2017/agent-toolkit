@@ -273,7 +273,12 @@ def compute_dependency_hash(
 ) -> str:
     """计算单元内容级依赖指纹（显式排除项目名、时间戳、白话摘要与引擎配置）。"""
     proj_dir = Path(project_dir)
-    deps = unit.get("deps") or {}
+    # 优先读取规范字段 dependencies，仅在未提供时回退兼容旧字段 deps
+    deps = (
+        unit.get("dependencies")
+        if unit.get("dependencies") is not None
+        else (unit.get("deps") or {})
+    )
 
     global_sections_src = bible.get("global_sections") or {}
     global_sections = {

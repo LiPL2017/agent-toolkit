@@ -125,26 +125,70 @@
 
   function initDecisionForUnit(stageId, unit, widget) {
     const key = decisionKey(stageId, unit.id);
-    if (appState.draftDecisions[key]) {
-      return appState.draftDecisions[key];
+    const currentRev =
+      typeof unit.current_revision === "number" ? unit.current_revision : 0;
+    const currentStatus = unit.status || "";
+    const existing = appState.draftDecisions[key];
+    if (
+      existing &&
+      existing.artifact_revision === currentRev &&
+      existing.unit_status === currentStatus
+    ) {
+      return existing;
     }
-    let defaultAction = "lock";
+    let defaultAction = "keep";
     if (widget === "plan_cards") {
-      defaultAction = "approve_plan";
-    } else if (unit.status === "rework") {
-      defaultAction = "rework";
-    } else if (unit.status === "stale") {
+      defaultAction = currentStatus === "plan_draft" ? "approve_plan" : "keep";
+    } else if (currentStatus === "stale") {
       defaultAction = "accept_stale";
+    } else if (
+      currentStatus === "awaiting_human" ||
+      currentStatus === "critic_passed" ||
+      currentStatus === "needs_human"
+    ) {
+      defaultAction = "lock";
     }
     const entry = {
       action: defaultAction,
       tags: [],
       comment_plain: "",
-      artifact_revision:
-        typeof unit.current_revision === "number" ? unit.current_revision : 0,
+      artifact_revision: currentRev,
+      unit_status: currentStatus,
     };
     appState.draftDecisions[key] = entry;
     return entry;
+  }
+
+  function reconcileDraftDecisions(data) {
+    const unitsById = new Map();
+    (Array.isArray(data && data.units) ? data.units : []).forEach((u) => {
+      if (u && typeof u.id === "string") {
+        unitsById.set(u.id, u);
+      }
+    });
+    let invalidated = false;
+    Object.keys(appState.draftDecisions).forEach((key) => {
+      const sepIdx = key.indexOf("::");
+      const unitId = sepIdx >= 0 ? key.slice(sepIdx + 2) : "";
+      const unit = unitsById.get(unitId);
+      const draft = appState.draftDecisions[key];
+      if (!unit || !draft) {
+        delete appState.draftDecisions[key];
+        invalidated = true;
+        return;
+      }
+      const currentRev =
+        typeof unit.current_revision === "number" ? unit.current_revision : 0;
+      const currentStatus = unit.status || "";
+      if (
+        draft.artifact_revision !== currentRev ||
+        draft.unit_status !== currentStatus
+      ) {
+        delete appState.draftDecisions[key];
+        invalidated = true;
+      }
+    });
+    return invalidated;
   }
 
   function getActiveStage() {
@@ -536,41 +580,56 @@
           el("p", "unit-summary", unit.summary_plain || "（暂无白话摘要）")
         );
 
-        const row = el("div", "decision-row");
-        const chipEntries = [];
-        [
-          { value: "approve_plan", label: "认可方案", cls: "selected-pass" },
-          { value: "rework", label: "需要调整", cls: "selected-rework" },
-        ].forEach((opt) => {
-          const chip = el(
-            "label",
-            "radio-chip" + (dec.action === opt.value ? " " + opt.cls : "")
+        if (unit.status !== "plan_draft") {
+          card.appendChild(
+            el(
+              "div",
+              "dropzone-hint",
+              "该项当前非方案草稿状态，提交时将保持不变。"
+            )
           );
-          const radio = document.createElement("input");
-          radio.type = "radio";
-          radio.name = "plan_" + unit.id;
-          radio.value = opt.value;
-          radio.checked = dec.action === opt.value;
-          radio.addEventListener("change", () => {
-            dec.action = opt.value;
-            updateDecisionChipClasses(chipEntries, opt.value);
-            syncGateDecisionSuggestion();
+        } else {
+          const row = el("div", "decision-row");
+          const chipEntries = [];
+          [
+            { value: "approve_plan", label: "认可方案", cls: "selected-pass" },
+            { value: "rework", label: "需要调整", cls: "selected-rework" },
+          ].forEach((opt) => {
+            const chip = el(
+              "label",
+              "radio-chip" + (dec.action === opt.value ? " " + opt.cls : "")
+            );
+            const radio = document.createElement("input");
+            radio.type = "radio";
+            radio.name = "plan_" + unit.id;
+            radio.value = opt.value;
+            radio.checked = dec.action === opt.value;
+            radio.addEventListener("change", () => {
+              dec.action = opt.value;
+              dec.artifact_revision =
+                typeof unit.current_revision === "number"
+                  ? unit.current_revision
+                  : 0;
+              dec.unit_status = unit.status || "";
+              updateDecisionChipClasses(chipEntries, opt.value);
+              syncGateDecisionSuggestion();
+            });
+            chip.appendChild(radio);
+            chip.appendChild(el("span", "", opt.label));
+            chipEntries.push({ chip, opt });
+            row.appendChild(chip);
           });
-          chip.appendChild(radio);
-          chip.appendChild(el("span", "", opt.label));
-          chipEntries.push({ chip, opt });
-          row.appendChild(chip);
-        });
-        card.appendChild(row);
+          card.appendChild(row);
 
-        const comment = el("textarea", "text-input");
-        comment.rows = 2;
-        comment.placeholder = "对这一项的修改建议（选填）";
-        comment.value = dec.comment_plain;
-        comment.addEventListener("input", () => {
-          dec.comment_plain = comment.value;
-        });
-        card.appendChild(comment);
+          const comment = el("textarea", "text-input");
+          comment.rows = 2;
+          comment.placeholder = "对这一项的修改建议（选填）";
+          comment.value = dec.comment_plain;
+          comment.addEventListener("input", () => {
+            dec.comment_plain = comment.value;
+          });
+          card.appendChild(comment);
+        }
 
         card.appendChild(
           buildProDetails("专业详情", {
@@ -737,15 +796,27 @@
           );
         }
 
-        // 审批选项切换
-        const options = [{ value: "lock", label: "锁定通过", cls: "selected-pass" }];
-        options.push({ value: "rework", label: "打回重做", cls: "selected-rework" });
+        // 审批选项切换：已锁定默认保持不变，不可审阅状态不自动提交审批动作
+        const options = [];
         if (isStale) {
+          options.push({ value: "rework", label: "打回重做", cls: "selected-rework" });
           options.push({
             value: "accept_stale",
             label: "保留旧版",
             cls: "selected-stale",
           });
+        } else if (unit.status === "locked") {
+          options.push({ value: "keep", label: "保持不变（已锁定）", cls: "selected-pass" });
+          options.push({ value: "rework", label: "打回重做", cls: "selected-rework" });
+        } else if (
+          unit.status === "awaiting_human" ||
+          unit.status === "critic_passed" ||
+          unit.status === "needs_human"
+        ) {
+          options.push({ value: "lock", label: "锁定通过", cls: "selected-pass" });
+          options.push({ value: "rework", label: "打回重做", cls: "selected-rework" });
+        } else {
+          options.push({ value: "keep", label: "保持不变", cls: "selected-pass" });
         }
         const decRow = el("div", "decision-row");
         const chipEntries = [];
@@ -763,6 +834,7 @@
             dec.action = opt.value;
             dec.artifact_revision =
               typeof unit.current_revision === "number" ? unit.current_revision : 0;
+            dec.unit_status = unit.status || "";
             updateDecisionChipClasses(chipEntries, opt.value);
             syncGateDecisionSuggestion();
           });
@@ -773,35 +845,45 @@
         });
         card.appendChild(decRow);
 
-        // 快捷问题标签
-        const tagRow = el("div", "tag-row");
-        QUICK_TAGS.forEach((tag) => {
-          const active = dec.tags.includes(tag);
-          const tBtn = el("button", "tag-btn" + (active ? " active" : ""), tag);
-          tBtn.type = "button";
-          tBtn.setAttribute("aria-pressed", String(active));
-          tBtn.addEventListener("click", () => {
-            const nextActive = !dec.tags.includes(tag);
-            if (nextActive) {
-              dec.tags = dec.tags.concat([tag]);
-            } else {
-              dec.tags = dec.tags.filter((t) => t !== tag);
-            }
-            tBtn.classList.toggle("active", nextActive);
-            tBtn.setAttribute("aria-pressed", String(nextActive));
+        if (options.length === 1 && options[0].value === "keep") {
+          card.appendChild(
+            el(
+              "div",
+              "dropzone-hint",
+              "当前状态暂不可审阅，提交时将保持不变。"
+            )
+          );
+        } else {
+          // 快捷问题标签
+          const tagRow = el("div", "tag-row");
+          QUICK_TAGS.forEach((tag) => {
+            const active = dec.tags.includes(tag);
+            const tBtn = el("button", "tag-btn" + (active ? " active" : ""), tag);
+            tBtn.type = "button";
+            tBtn.setAttribute("aria-pressed", String(active));
+            tBtn.addEventListener("click", () => {
+              const nextActive = !dec.tags.includes(tag);
+              if (nextActive) {
+                dec.tags = dec.tags.concat([tag]);
+              } else {
+                dec.tags = dec.tags.filter((t) => t !== tag);
+              }
+              tBtn.classList.toggle("active", nextActive);
+              tBtn.setAttribute("aria-pressed", String(nextActive));
+            });
+            tagRow.appendChild(tBtn);
           });
-          tagRow.appendChild(tBtn);
-        });
-        card.appendChild(tagRow);
+          card.appendChild(tagRow);
 
-        const comment = el("textarea", "text-input");
-        comment.rows = 2;
-        comment.placeholder = "具体修改意见（选填）";
-        comment.value = dec.comment_plain;
-        comment.addEventListener("input", () => {
-          dec.comment_plain = comment.value;
-        });
-        card.appendChild(comment);
+          const comment = el("textarea", "text-input");
+          comment.rows = 2;
+          comment.placeholder = "具体修改意见（选填）";
+          comment.value = dec.comment_plain;
+          comment.addEventListener("input", () => {
+            dec.comment_plain = comment.value;
+          });
+          card.appendChild(comment);
+        }
 
         card.appendChild(
           buildProDetails("专业详情", {
@@ -891,6 +973,7 @@
               tags: [],
               comment_plain: "从交付页发起定向返工",
               artifact_revision: rev,
+              unit_status: targetUnit ? targetUnit.status || "" : "",
             };
             syncReworkUi();
             syncGateDecisionSuggestion();
@@ -915,7 +998,7 @@
     if (!activeStage) return;
     const decisions = collectCurrentStageDecisions(activeStage);
     const hasRework = Object.values(decisions).some(
-      (d) => d.action === "rework"
+      (d) => d.action === "rework" || d.action === "revise_plan"
     );
     select.value = hasRework ? "rework_requested" : "approved";
   }
@@ -930,7 +1013,7 @@
         return;
       }
       const entry = appState.draftDecisions[decisionKey(stageId, unit.id)];
-      if (entry) {
+      if (entry && entry.action !== "keep") {
         result[unit.id] = entry;
       }
     });
@@ -987,6 +1070,9 @@
         throw new Error(data.error || "加载项目状态失败");
       }
       appState.data = data;
+      if (reconcileDraftDecisions(data)) {
+        appState.lastFooterStageId = null;
+      }
       if (!appState.selectedStageId) {
         appState.selectedStageId = data.current_stage_id || null;
       }
@@ -1015,12 +1101,19 @@
       const collected = collectCurrentStageDecisions(activeStage);
       Object.keys(collected).forEach((uid) => {
         const dec = collected[uid];
+        if (dec.action === "keep") {
+          return;
+        }
         const entry = {
           action: dec.action,
           tags: Array.isArray(dec.tags) ? dec.tags : [],
           comment_plain: dec.comment_plain || "",
         };
-        if (dec.action !== "approve_plan") {
+        if (
+          dec.action !== "approve_plan" &&
+          dec.action !== "revise_plan" &&
+          activeStage.gate.gate_kind !== "plan_approval"
+        ) {
           entry.artifact_revision =
             typeof dec.artifact_revision === "number" ? dec.artifact_revision : 0;
         }

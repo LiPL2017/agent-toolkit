@@ -379,6 +379,7 @@ def apply_review(
 
         # 第一遍：先执行全部校验与状态转换，收集待写入豁免哈希的单元，避免字典键顺序影响依赖快照
         accept_stale_units: list[dict[str, Any]] = []
+        plan_rework_requested = False
         for unit_id, decision in unit_decisions.items():
             unit = units_by_id.get(unit_id)
             if unit is None:
@@ -397,18 +398,42 @@ def apply_review(
                 transition_unit(unit, "pending", reason="approve_plan")
 
             elif action == "lock":
+                if gate_kind == "plan_approval":
+                    raise ReviewConflictError(
+                        f"lock 不允许在 plan_approval 门禁执行，当前 gate_kind={gate_kind!r}"
+                    )
                 _assert_artifact_revision_match(unit_id, unit, decision, "lock")
                 transition_unit(unit, "locked", reason="lock")
 
-            elif action == "rework":
-                cur_unit_rev = unit.get("current_revision", 0)
-                if type(cur_unit_rev) is int and cur_unit_rev > 0:
-                    _assert_artifact_revision_match(unit_id, unit, decision, "rework")
-                transition_unit(unit, "rework", reason="rework")
-                lineage["auto_retry_count"] = 0
-                lineage["last_rework_review_id"] = review_id
+            elif action in ("rework", "revise_plan"):
+                if action == "revise_plan" and gate_kind != "plan_approval":
+                    raise ReviewConflictError(
+                        f"revise_plan 仅允许在 plan_approval 门禁执行，当前 gate_kind={gate_kind!r}"
+                    )
+                if gate_kind == "plan_approval" and unit.get("status") == "plan_draft":
+                    # Gate 1 规划调整保持 plan_draft 状态，记录反馈供编排器修订后再提审
+                    lineage["last_rework_review_id"] = review_id
+                    comment = decision.get("comment_plain")
+                    if isinstance(comment, str):
+                        lineage["last_rework_comment_plain"] = comment
+                    plan_rework_requested = True
+                elif action == "revise_plan":
+                    raise StateTransitionError(
+                        f"单元 {unit_id!r} 当前状态为 {unit.get('status')!r}，仅 plan_draft 可执行 revise_plan"
+                    )
+                else:
+                    cur_unit_rev = unit.get("current_revision", 0)
+                    if type(cur_unit_rev) is int and cur_unit_rev > 0:
+                        _assert_artifact_revision_match(unit_id, unit, decision, "rework")
+                    transition_unit(unit, "rework", reason="rework")
+                    lineage["auto_retry_count"] = 0
+                    lineage["last_rework_review_id"] = review_id
 
             elif action == "accept_stale":
+                if gate_kind == "plan_approval":
+                    raise ReviewConflictError(
+                        f"accept_stale 不允许在 plan_approval 门禁执行，当前 gate_kind={gate_kind!r}"
+                    )
                 if unit.get("status") != "stale":
                     raise StateTransitionError(
                         f"单元 {unit_id!r} 当前状态为 {unit.get('status')!r}，仅 stale 状态可执行 accept_stale"
@@ -435,6 +460,7 @@ def apply_review(
         if (
             gate_kind == "plan_approval"
             and review_payload.get("gate_decision") == "approved"
+            and not plan_rework_requested
         ):
             target_stage_id = matched_stage_def["id"]
             for stage in project.get("stages") or []:

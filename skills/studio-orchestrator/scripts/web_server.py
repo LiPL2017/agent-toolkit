@@ -96,7 +96,7 @@ ALLOWED_GATE_DECISIONS: frozenset[str] = frozenset(
     {"approved", "rework_requested", "changes_requested", "rejected"}
 )
 ALLOWED_UNIT_ACTIONS: frozenset[str] = frozenset(
-    {"approve_plan", "lock", "rework", "accept_stale"}
+    {"approve_plan", "revise_plan", "lock", "rework", "accept_stale"}
 )
 
 # 下载时强制降级为附件二进制的潜在脚本/主动内容扩展名
@@ -423,8 +423,12 @@ def _build_sanitized_state(
             }
         )
 
-        # 保留依赖引用 ID 列表供画廊侧边栏关联参考图
-        raw_deps = unit.get("dependencies") or unit.get("deps") or {}
+        # 优先读取规范字段 dependencies，保留依赖引用 ID 列表供画廊侧边栏关联参考图
+        raw_deps = (
+            unit.get("dependencies")
+            if unit.get("dependencies") is not None
+            else (unit.get("deps") or {})
+        )
         deps_out = _strip_secrets(raw_deps) if isinstance(raw_deps, dict) else {}
 
         units_out.append(
@@ -1080,6 +1084,36 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
                     raise _ReviewConflict(
                         f"项目版本已变更（提交版本 {base_rev}，当前版本 {cur_rev}），请刷新页面后重新审核"
                     )
+
+                domain = load_domain(
+                    project["domain_id"],
+                    studio_root=self._studio_server.studio_root,
+                    extra_domains_dir=self._studio_server.extra_domains_dir,
+                )
+                matched_stage_def = next(
+                    (
+                        stage_def
+                        for stage_def in active_stages(domain)
+                        if isinstance(stage_def.get("gate"), dict)
+                        and stage_def["gate"].get("id") == gate_id
+                    ),
+                    None,
+                )
+                if matched_stage_def is None:
+                    raise _HttpError(400, f"未在当前活跃阶段中找到 Gate: {gate_id!r}")
+                gate_kind = matched_stage_def["gate"].get("gate_kind")
+                for unit_id, dec in normalized_decisions.items():
+                    action = dec["action"]
+                    if gate_kind == "plan_approval" and action in ("lock", "accept_stale"):
+                        raise _HttpError(
+                            400,
+                            f"plan_approval 门禁不允许对单元 {unit_id!r} 执行动作: {action!r}",
+                        )
+                    if gate_kind != "plan_approval" and action in ("approve_plan", "revise_plan"):
+                        raise _HttpError(
+                            400,
+                            f"{gate_kind!r} 门禁不允许对单元 {unit_id!r} 执行动作: {action!r}",
+                        )
 
                 reviews_dir = proj_dir / "reviews"
                 review_id = _allocate_next_review_id(reviews_dir)

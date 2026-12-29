@@ -152,14 +152,14 @@ Follow the strict immutable batch lifecycle for every production or rework pass:
 For stages with `critic.enabled: true`:
 
 1. Evaluate each synced `generated` unit against universal rules (artifact-free, integrity) and domain-specific rules declared in `domain.json` (e.g., `commercial_product_fidelity`, `commercial_no_rendered_small_text`, `commercial_overlay_safe_space`).
-2. Write a structured Critic report JSON (`passed`, `retryable`, `score`, `summary`, `issues`) and submit it:
+2. Write a structured Critic report JSON (`passed`, `retryable`, `score`, `summary_plain`, `issues`) and submit it:
    ```bash
    python <skill-dir>/scripts/studio_cli.py critic \
      --project-dir <project-dir> \
      --unit-id <unit_id> \
      --report-file <critic_report.json>
    ```
-   (Pass `--critic-disabled` only when explicitly skipping Critic so the unit goes directly to `awaiting_human`.)
+   (Pass `--critic-disabled` alongside `--report-file` only when explicitly skipping Critic so the unit goes directly to `awaiting_human`.)
 3. **Branch on resulting unit status:**
    - `critic_passed`: ready for human Gate review.
    - `critic_retry` (`retryable=true` and `auto_retry_count < max_auto_retries`, default `max_auto_retries = 2`): verify the Pending-Intake Brake is clear, adjust prompt/seed via `commit`, then re-run **only that unit** while inheriting the round's authorization:

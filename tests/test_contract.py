@@ -611,3 +611,71 @@ def test_commit_proposal_project_scope_enforces_container_and_unit_invariants(
     )
     assert valid_updated["project_revision"] == original_rev + 1
     assert valid_updated["units"] == [{"id": "shot_new", "status": "plan_draft"}]
+
+
+def test_dependencies_canonical_field_triggers_t05_t06_mark_stale(
+    tmp_path: Path,
+) -> None:
+    """规范字段 unit['dependencies'] 应与旧字段 deps 等效触发 T05/T06 精准标脏，且空对象不回退 deps。"""
+    import contract
+    from studio_paths import atomic_write_json, read_json
+
+    def _convert_to_dependencies(proj_dir: Path) -> tuple[dict, dict]:
+        proj = read_json(proj_dir / "project.json")
+        bible = read_json(proj_dir / "assets_bible.json")
+        for u in proj["units"]:
+            u["dependencies"] = u.pop("deps")
+            u["lineage"]["dependency_hash_used"] = contract.compute_dependency_hash(
+                proj_dir, proj, bible, u
+            )
+            u["lineage"]["input_hash_used"] = contract.compute_input_hash(
+                proj_dir, proj, bible, u
+            )
+        atomic_write_json(proj_dir / "project.json", proj)
+        return proj, bible
+
+    # T05：使用规范字段 dependencies，修改 hero_watch 仅标脏 shot_01_kf 与 shot_02_kf
+    proj_dir_t05, _, _ = _seed_watch_project(tmp_path / "dep_t05")
+    proj_t05, _ = _convert_to_dependencies(proj_dir_t05)
+    updated = contract.commit_proposal(
+        proj_dir_t05,
+        {
+            "scope": "bible",
+            "target_id": "subjects.hero_watch",
+            "base_project_revision": proj_t05["project_revision"],
+            "changes": {"dial_color": "burgundy"},
+        },
+    )
+    by_id = {u["id"]: u for u in updated["units"]}
+    assert by_id["shot_01_kf"]["status"] == "stale"
+    assert by_id["shot_02_kf"]["status"] == "stale"
+    assert by_id["shot_03_kf"]["status"] == "locked"
+
+    # T06：使用规范字段 dependencies，原地替换 refs/watch.png 仅标脏 shot_01_kf 与 shot_02_kf
+    proj_dir_t06, _, _ = _seed_watch_project(tmp_path / "dep_t06")
+    _convert_to_dependencies(proj_dir_t06)
+    (proj_dir_t06 / "refs" / "watch.png").write_bytes(b"watch-image-v2-canonical")
+    staled = contract.mark_stale(proj_dir_t06)
+    assert set(staled) == {"shot_01_kf", "shot_02_kf"}
+
+    # 显式传入空 dependencies={} 时不得回退读取旧字段 deps
+    proj_dir_override, _, _ = _seed_watch_project(tmp_path / "dep_empty_override")
+    proj_ov = read_json(proj_dir_override / "project.json")
+    bible_ov = read_json(proj_dir_override / "assets_bible.json")
+    proj_ov["units"][0]["dependencies"] = {}
+    proj_ov["units"][0]["lineage"]["dependency_hash_used"] = contract.compute_dependency_hash(
+        proj_dir_override, proj_ov, bible_ov, proj_ov["units"][0]
+    )
+    atomic_write_json(proj_dir_override / "project.json", proj_ov)
+    after_ov = contract.commit_proposal(
+        proj_dir_override,
+        {
+            "scope": "bible",
+            "target_id": "subjects.hero_watch",
+            "base_project_revision": proj_ov["project_revision"],
+            "changes": {"dial_color": "graphite"},
+        },
+    )
+    ov_by_id = {u["id"]: u for u in after_ov["units"]}
+    assert ov_by_id["shot_01_kf"]["status"] == "locked"
+    assert ov_by_id["shot_02_kf"]["status"] == "stale"

@@ -580,5 +580,280 @@ def test_viewer_app_js_regression_guards() -> None:
     assert "btn-rework-active" in js_text
     assert "已标记定向返工" in js_text
     assert "取消对该项定向返工" in js_text
+    assert "reconcileDraftDecisions(" in js_text
+    assert "unit_status" in js_text
+    assert 'entry.action !== "keep"' in js_text
+    assert 'dec.action === "keep"' in js_text
     assert ".innerHTML" not in js_text
+
+
+def test_web_review_enforces_cross_gate_action_boundaries(tmp_path: Path) -> None:
+    """Web 审批接口应拦截跨门禁非法动作，并允许 Gate 1 提交 revise_plan/rework。"""
+    proj_dir = tmp_path / "gate_guard_proj"
+    _make_sample_project(proj_dir, name="gate_guard_proj")
+
+    handle = web_server.start_background_server(proj_dir, studio_root=REPO_ROOT)
+    try:
+        for forbidden_action in ("lock", "accept_stale"):
+            status, _hdrs, _data = _http_request(
+                handle.port,
+                "POST",
+                "/api/review",
+                headers=_auth_headers(handle.port, handle.token),
+                body=_json_bytes(
+                    {
+                        "gate_id": "gate_1_plan",
+                        "base_project_revision": 1,
+                        "gate_decision": "changes_requested",
+                        "unit_decisions": {
+                            "shot_01": {"action": forbidden_action, "artifact_revision": 0}
+                        },
+                    }
+                ),
+            )
+            assert status == 400, f"Gate 1 应拒绝 {forbidden_action!r}，实际 {status}"
+
+        for forbidden_g2_action in ("approve_plan", "revise_plan"):
+            status, _hdrs, _data = _http_request(
+                handle.port,
+                "POST",
+                "/api/review",
+                headers=_auth_headers(handle.port, handle.token),
+                body=_json_bytes(
+                    {
+                        "gate_id": "gate_2_keyframes",
+                        "base_project_revision": 1,
+                        "gate_decision": "changes_requested",
+                        "unit_decisions": {
+                            "shot_01": {"action": forbidden_g2_action}
+                        },
+                    }
+                ),
+            )
+            assert status == 400, f"Gate 2 应拒绝 {forbidden_g2_action!r}，实际 {status}"
+
+        ok_status, _hdrs, ok_data = _http_request(
+            handle.port,
+            "POST",
+            "/api/review",
+            headers=_auth_headers(handle.port, handle.token),
+            body=_json_bytes(
+                {
+                    "gate_id": "gate_1_plan",
+                    "base_project_revision": 1,
+                    "gate_decision": "rework_requested",
+                    "unit_decisions": {
+                        "shot_01": {"action": "revise_plan", "comment_plain": "调整构图"},
+                        "shot_02": {"action": "rework", "comment_plain": "调整灯光"},
+                    },
+                }
+            ),
+        )
+        assert ok_status == 200
+        res = json.loads(ok_data.decode("utf-8"))
+        saved = read_json(proj_dir / "reviews" / f"{res['review_id']}.json")
+        assert saved["unit_decisions"]["shot_01"]["action"] == "revise_plan"
+        assert saved["unit_decisions"]["shot_02"]["action"] == "rework"
+    finally:
+        handle.stop()
+
+
+def test_viewer_app_js_draft_reconciliation_and_locked_non_emission() -> None:
+    """使用 Node 最小 DOM 桩运行真实 app.js，验证已锁定默认不提交与刷新对账清理过期草稿。"""
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("当前环境未安装 node")
+
+    app_js_path = (VIEWER_DIR / "app.js").resolve()
+    node_script = r"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+
+function makeNode(tag) {
+  return {
+    tagName: String(tag || "div").toUpperCase(),
+    className: "",
+    textContent: "",
+    value: "",
+    type: "",
+    name: "",
+    checked: false,
+    disabled: false,
+    placeholder: "",
+    rows: 0,
+    href: "",
+    src: "",
+    alt: "",
+    rel: "",
+    target: "",
+    children: [],
+    listeners: {},
+    attributes: {},
+    classList: {
+      _set() { return new Set((this.owner.className || "").split(/\s+/).filter(Boolean)); },
+      add(c) { const s = this._set(); s.add(c); this.owner.className = Array.from(s).join(" "); },
+      remove(c) { const s = this._set(); s.delete(c); this.owner.className = Array.from(s).join(" "); },
+      toggle(c, force) {
+        const s = this._set();
+        const on = force === undefined ? !s.has(c) : Boolean(force);
+        if (on) s.add(c); else s.delete(c);
+        this.owner.className = Array.from(s).join(" ");
+      },
+      owner: null,
+    },
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...nodes) { this.children = nodes.slice(); },
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] || null; },
+    focus() {},
+    select() {},
+  };
+}
+function finalize(n) { n.classList.owner = n; return n; }
+
+const els = {};
+[
+  "domain-badge", "rev-badge", "project-title", "project-brief",
+  "intake-banner", "intake-banner-text", "error-banner", "error-banner-text",
+  "stage-bar", "main-content", "review-footer", "gate-decision-select",
+  "global-comment", "submit-review-btn", "copy-panel",
+  "copy-instruction-input", "copy-status", "refresh-btn", "copy-instruction-btn"
+].forEach((id) => { els[id] = finalize(makeNode("div")); });
+
+const domListeners = {};
+const tokenMeta = finalize(makeNode("meta"));
+tokenMeta.setAttribute("content", "tok-test");
+
+const document = {
+  createElement(tag) { return finalize(makeNode(tag)); },
+  getElementById(id) {
+    if (!els[id]) els[id] = finalize(makeNode("div"));
+    return els[id];
+  },
+  querySelector(sel) { return sel.includes("studio-token") ? tokenMeta : null; },
+  addEventListener(ev, fn) { (domListeners[ev] = domListeners[ev] || []).push(fn); },
+  execCommand() { return true; },
+};
+
+function findInputs(node, pred, out = []) {
+  if (!node) return out;
+  if (pred(node)) out.push(node);
+  for (const ch of node.children || []) findInputs(ch, pred, out);
+  return out;
+}
+
+let stateResponse = null;
+const postedReviews = [];
+
+const context = {
+  document,
+  navigator: {},
+  Blob: class { constructor(parts) { this.size = parts.join("").length; } },
+  console,
+  setTimeout,
+  fetch: async (url, opts) => {
+    if (url === "/api/state") {
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(stateResponse)) };
+    }
+    if (url === "/api/review") {
+      postedReviews.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, json: async () => ({ review_id: "rev_0001", copy_instruction: "ok" }) };
+    }
+    throw new Error("unexpected fetch " + url);
+  },
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
+
+const flush = () => new Promise((r) => setTimeout(r, 20));
+
+(async () => {
+  stateResponse = {
+    project_name: "demo",
+    project_revision: 5,
+    current_stage_id: "keyframe_production",
+    domain: { display_name: "广告", unit_label: "镜头", group_label: "场次" },
+    stages: [
+      { id: "plan", title_plain: "方案", ui_widget: "plan_cards", gate: { id: "gate_1_plan", gate_kind: "plan_approval" }, status: "approved" },
+      { id: "keyframe_production", title_plain: "关键帧", ui_widget: "gallery_review", gate: { id: "gate_2_keyframes", gate_kind: "artifact_lock" }, status: "awaiting_review" },
+    ],
+    groups: [],
+    reference_assets: [],
+    pending_intake_items: [],
+    deliverables: [],
+    units: [
+      { id: "u_locked", stage_id: "keyframe_production", status: "locked", current_revision: 2, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_pending", stage_id: "keyframe_production", status: "pending", current_revision: 0, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_gen", stage_id: "keyframe_production", status: "generated", current_revision: 1, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_retry", stage_id: "keyframe_production", status: "critic_retry", current_revision: 1, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_rework", stage_id: "keyframe_production", status: "rework", current_revision: 1, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_review", stage_id: "keyframe_production", status: "awaiting_human", current_revision: 1, artifacts: [], lineage: {}, spec_pro: {} },
+      { id: "u_stale", stage_id: "keyframe_production", status: "stale", current_revision: 1, artifacts: [], lineage: {}, spec_pro: {} },
+    ],
+  };
+
+  for (const fn of domListeners.DOMContentLoaded || []) fn();
+  await flush();
+
+  // 1. 默认提交仅包含 awaiting_human(lock) 与 stale(accept_stale)，其余已锁定/不可审阅单元均省略
+  for (const fn of els["submit-review-btn"].listeners.click || []) await fn();
+  assert.deepStrictEqual(Object.keys(postedReviews[0].unit_decisions).sort(), ["u_review", "u_stale"]);
+  assert.strictEqual(postedReviews[0].unit_decisions.u_review.action, "lock");
+  assert.strictEqual(postedReviews[0].unit_decisions.u_stale.action, "accept_stale");
+
+  // 2. 显式将已锁定单元切换为 rework 后提交，应包含该单元
+  const lockedReworkRadio = findInputs(
+    els["main-content"],
+    (n) => n.tagName === "INPUT" && n.name === "gal_u_locked" && n.value === "rework"
+  )[0];
+  assert.ok(lockedReworkRadio, "locked unit should offer explicit rework radio");
+  lockedReworkRadio.checked = true;
+  for (const fn of lockedReworkRadio.listeners.change || []) fn();
+
+  for (const fn of els["submit-review-btn"].listeners.click || []) await fn();
+  assert.strictEqual(postedReviews[1].unit_decisions.u_locked.action, "rework");
+  assert.strictEqual(postedReviews[1].unit_decisions.u_locked.artifact_revision, 2);
+
+  // 3. 刷新时 u_review 版本升至 2 且 u_locked 变为 awaiting_human，旧缓存草稿必须被清理重置
+  stateResponse.project_revision = 6;
+  stateResponse.units[0].status = "awaiting_human";
+  stateResponse.units[0].current_revision = 3;
+  stateResponse.units[5].current_revision = 2;
+  for (const fn of els["refresh-btn"].listeners.click || []) await fn();
+  await flush();
+
+  for (const fn of els["submit-review-btn"].listeners.click || []) await fn();
+  assert.strictEqual(postedReviews[2].unit_decisions.u_locked.action, "lock");
+  assert.strictEqual(postedReviews[2].unit_decisions.u_locked.artifact_revision, 3);
+  assert.strictEqual(postedReviews[2].unit_decisions.u_review.action, "lock");
+  assert.strictEqual(postedReviews[2].unit_decisions.u_review.artifact_revision, 2);
+
+  // 4. 切换回 Gate 1 plan_approval：仅 plan_draft 提交且不附带 artifact_revision，已 pending 单元省略
+  stateResponse.units = [
+    { id: "p_draft", stage_id: "keyframe_production", status: "plan_draft", current_revision: 0, artifacts: [], lineage: {}, spec_pro: {} },
+    { id: "p_done", stage_id: "keyframe_production", status: "pending", current_revision: 0, artifacts: [], lineage: {}, spec_pro: {} },
+  ];
+  for (const fn of els["refresh-btn"].listeners.click || []) await fn();
+  await flush();
+  const planBtn = els["stage-bar"].children[0];
+  for (const fn of planBtn.listeners.click || []) fn();
+  for (const fn of els["submit-review-btn"].listeners.click || []) await fn();
+  assert.deepStrictEqual(Object.keys(postedReviews[3].unit_decisions), ["p_draft"]);
+  assert.strictEqual(postedReviews[3].unit_decisions.p_draft.action, "approve_plan");
+  assert.strictEqual("artifact_revision" in postedReviews[3].unit_decisions.p_draft, false);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", node_script, str(app_js_path)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Node 回归失败:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
 

@@ -827,3 +827,207 @@ def test_authorization_rejects_model_mismatch_on_inherit_and_execute(tmp_path: P
 
     with pytest.raises(adapter_loader.AuthorizationError):
         adapter_loader.execute_run(project_dir, run2["run_id"], studio_root=REPO_ROOT)
+
+
+def test_compile_forbids_downgrading_paid_adapter_via_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """profile.is_paid=False 严禁将受信任付费适配器降级为免费执行。"""
+    import adapter_loader
+
+    orig_load = adapter_loader.load_adapter
+
+    def _paid_adapter(adapter_id: str, studio_root: Path | None = None):
+        adapter = orig_load(adapter_id, studio_root=studio_root)
+        adapter.is_paid = True
+        return adapter
+
+    monkeypatch.setattr(adapter_loader, "load_adapter", _paid_adapter)
+
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[_make_unit("shot_01_kf")],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "is_paid": False,
+                "options": {"resolution": "1280x720"},
+            }
+        },
+    )
+
+    manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    assert manifest["is_paid"] is True
+    assert manifest["budget_auth"] is None
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.execute_run(project_dir, manifest["run_id"], studio_root=REPO_ROOT)
+
+
+def test_allowed_models_multi_model_authorization_enforcement(tmp_path: Path) -> None:
+    """多模型合批授权应记录 allowed_models 列表，并拒绝继承列表外模型或空模型。"""
+    import adapter_loader
+    import state_machine
+    from studio_paths import atomic_write_json, read_json
+
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[
+            _make_unit("shot_01_kf", capability="image_generation"),
+            _make_unit("shot_02_edit", capability="single_image_edit"),
+        ],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "is_paid": True,
+                "model": "model-b",
+                "options": {"resolution": "1280x720"},
+            },
+            "single_image_edit": {
+                "adapter": "mock_media",
+                "is_paid": True,
+                "model": "model-a",
+                "options": {"resolution": "1024x768"},
+            },
+        },
+    )
+
+    run1 = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    auth = adapter_loader.authorize_run(
+        project_dir, run1["run_id"], max_dispatches=6, note="多模型授权"
+    )
+    assert auth["model"] is None
+    assert auth["allowed_models"] == ["model-a", "model-b"]
+    manifest_after = read_json(
+        project_dir / "work" / "runs" / run1["run_id"] / "manifest.json"
+    )
+    assert manifest_after["budget_auth"]["allowed_models"] == ["model-a", "model-b"]
+
+    adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    state_machine.apply_critic_result(
+        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+    )
+
+    # 切为已授权集合内的 model-a -> 允许继承
+    proj = read_json(project_dir / "project.json")
+    proj["engine_profiles"]["image_generation"]["model"] = "model-a"
+    atomic_write_json(project_dir / "project.json", proj)
+    run_ok = adapter_loader.compile_run(
+        project_dir,
+        unit_ids=["shot_01_kf"],
+        inherit_authorization_id=auth["authorization_id"],
+        studio_root=REPO_ROOT,
+    )
+    adapter_loader.cancel_run(project_dir, run_ok["run_id"])
+
+    # 切为列表外 model-c -> 拒绝继承
+    proj["engine_profiles"]["image_generation"]["model"] = "model-c"
+    atomic_write_json(project_dir / "project.json", proj)
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.compile_run(
+            project_dir,
+            unit_ids=["shot_01_kf"],
+            inherit_authorization_id=auth["authorization_id"],
+            studio_root=REPO_ROOT,
+        )
+
+    # 省略 model（None）-> 同样拒绝继承
+    proj["engine_profiles"]["image_generation"].pop("model", None)
+    atomic_write_json(project_dir / "project.json", proj)
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.compile_run(
+            project_dir,
+            unit_ids=["shot_01_kf"],
+            inherit_authorization_id=auth["authorization_id"],
+            studio_root=REPO_ROOT,
+        )
+
+
+def test_double_authorize_run_rejected(tmp_path: Path) -> None:
+    """已冻结非豁免 budget_auth 的 prepared 批次禁止重复调用 authorize_run。"""
+    import adapter_loader
+    import state_machine
+    from studio_paths import read_json
+
+    project_dir, _, _ = _seed_project(
+        tmp_path,
+        units=[_make_unit("shot_01_kf")],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "is_paid": True,
+                "model": "model-v1",
+                "options": {"resolution": "1280x720"},
+            }
+        },
+    )
+    run1 = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    auth = adapter_loader.authorize_run(project_dir, run1["run_id"], max_dispatches=3, note="首次")
+
+    # 同一批次重复授权 -> 拒绝且账本不新增记录
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.authorize_run(project_dir, run1["run_id"], max_dispatches=10, note="二次")
+    assert len(read_json(project_dir / "work" / "authorizations.json")["authorizations"]) == 1
+
+    # 继承授权编译后的 prepared 批次也禁止再次 authorize_run
+    adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    state_machine.apply_critic_result(
+        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+    )
+    run2 = adapter_loader.compile_run(
+        project_dir,
+        inherit_authorization_id=auth["authorization_id"],
+        studio_root=REPO_ROOT,
+    )
+    with pytest.raises(adapter_loader.AuthorizationError):
+        adapter_loader.authorize_run(project_dir, run2["run_id"], max_dispatches=5, note="覆盖")
+    assert len(read_json(project_dir / "work" / "authorizations.json")["authorizations"]) == 1
+
+
+def test_sync_run_populates_lineage_resolved_fields(tmp_path: Path) -> None:
+    """sync_run 应把 resolved_adapter/provider/model/seed 同步写入 unit['lineage']。"""
+    import adapter_loader
+    from studio_paths import read_json
+
+    project_dir, _, _ = _seed_project(
+        tmp_path / "mock_case",
+        units=[_make_unit("shot_01_kf", seed=2026)],
+    )
+    run1 = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+    adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
+
+    meta = read_json(project_dir / "outputs" / "shot_01_kf" / "v001" / "meta.json")
+    lineage = read_json(project_dir / "project.json")["units"][0]["lineage"]
+    assert lineage["resolved_adapter"] == meta["adapter"] == "mock_media"
+    assert lineage["resolved_provider"] == meta["provider"] == "mock_local"
+    assert lineage["resolved_model"] == meta["model"]
+    assert lineage["resolved_seed"] == meta["seed"]
+
+    # host_native 保留真实可空 model/seed
+    host_dir, _, _ = _seed_project(
+        tmp_path / "host_case",
+        units=[_make_unit("shot_01_kf")],
+        engine_profiles_override={
+            "image_generation": {
+                "adapter": "mock_media",
+                "execution_mode": "host_native",
+                "is_paid": False,
+                "options": {},
+            }
+        },
+    )
+    run_h = adapter_loader.compile_run(host_dir, studio_root=REPO_ROOT)
+    adapter_loader.execute_run(host_dir, run_h["run_id"], studio_root=REPO_ROOT)
+    src_file = tmp_path / "host_img.png"
+    src_file.write_bytes(b"\x89PNG\r\n\x1a\nhost-bytes")
+    adapter_loader.register_output(
+        host_dir, run_h["run_id"], "shot_01_kf", "primary", src_file, seed=None, model=None, provider="host"
+    )
+    adapter_loader.sync_run(host_dir, run_h["run_id"], studio_root=REPO_ROOT)
+    host_lineage = read_json(host_dir / "project.json")["units"][0]["lineage"]
+    assert host_lineage["resolved_adapter"] == "mock_media"
+    assert host_lineage["resolved_provider"] == "host"
+    assert host_lineage["resolved_model"] is None
+    assert host_lineage["resolved_seed"] is None
