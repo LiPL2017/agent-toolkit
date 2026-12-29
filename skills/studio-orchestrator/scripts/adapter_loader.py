@@ -22,6 +22,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 try:
     from .contract import (
@@ -73,6 +74,7 @@ except ImportError:
 # 受信任执行适配器注册表：严禁从用户 project.json 加载任意 Python 路径
 TRUSTED_ADAPTER_REGISTRY: dict[str, str] = {
     "mock_media": "adapters.mock_media:MockMediaAdapter",
+    "direct_model": "adapters.direct_model:DirectModelAdapter",
 }
 
 SCHEMA_VERSION = "1.0"
@@ -88,6 +90,10 @@ TERMINAL_ITEM_STATUSES: frozenset[str] = frozenset(
 
 _RUN_DIR_RE = re.compile(r"^run_(\d+)$")
 _AUTH_ID_RE = re.compile(r"^auth_(\d+)$")
+_CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_URL_FIELDS: frozenset[str] = frozenset({"base_url", "api_url", "endpoint", "endpoint_url"})
 _SECRET_EXACT_KEYS: frozenset[str] = frozenset(
     {
         "api_key",
@@ -186,22 +192,51 @@ def _load_build_standard_meta(studio_root: Path | None = None) -> Any:
     return getattr(base_module, "build_standard_meta")
 
 
+def _normalize_secret_key_name(key: str) -> str:
+    """将短横线与 camelCase 键名归一化为小写 snake_case。"""
+    step = _CAMEL_UPPER_BOUNDARY_RE.sub(r"\1_\2", key)
+    step = _CAMEL_LOWER_BOUNDARY_RE.sub(r"\1_\2", step)
+    return re.sub(r"[-_\s]+", "_", step).strip("_").lower()
+
+
+def _strip_url_credentials(raw_url: str) -> str:
+    """剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment，防止查询串凭证落盘。"""
+    parsed = urlsplit(raw_url.strip())
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return raw_url
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+
+
 def _is_secret_key(key: str) -> bool:
-    """判断配置键名是否属于敏感凭证字段，防止写入清单快照。"""
-    lowered = key.lower()
-    if lowered in _SECRET_EXACT_KEYS or lowered.endswith("_token"):
+    """判断配置键名是否属于敏感凭证字段（支持短横线与 camelCase 归一化，放行 ``api_key_env``）。"""
+    normalized = _normalize_secret_key_name(key)
+    if normalized == "api_key_env":
+        return False
+    if normalized in _SECRET_EXACT_KEYS or normalized.endswith("_token"):
         return True
-    return any(marker in lowered for marker in _SECRET_SUBSTRINGS)
+    return any(marker in normalized for marker in _SECRET_SUBSTRINGS)
 
 
 def _sanitize_profile(value: Any) -> Any:
-    """递归移除引擎配置中的敏感凭证字段，返回安全深拷贝。"""
+    """递归移除引擎配置中的敏感凭证字段并剥离 URL 查询凭证，返回安全深拷贝。"""
     if isinstance(value, dict):
-        return {
-            k: _sanitize_profile(v)
-            for k, v in value.items()
-            if not (isinstance(k, str) and _is_secret_key(k))
-        }
+        sanitized: dict[Any, Any] = {}
+        for k, v in value.items():
+            if isinstance(k, str):
+                if _is_secret_key(k):
+                    continue
+                normalized = _normalize_secret_key_name(k)
+                if normalized == "api_key_env":
+                    if isinstance(v, str) and _ENV_VAR_NAME_RE.fullmatch(v):
+                        sanitized[k] = v
+                    continue
+                if normalized in _URL_FIELDS and isinstance(v, str):
+                    sanitized[k] = _strip_url_credentials(v)
+                    continue
+            sanitized[k] = _sanitize_profile(v)
+        return sanitized
     if isinstance(value, list):
         return [_sanitize_profile(item) for item in value]
     return copy.deepcopy(value)
