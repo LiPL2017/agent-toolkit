@@ -75,6 +75,7 @@ except ImportError:
 TRUSTED_ADAPTER_REGISTRY: dict[str, str] = {
     "mock_media": "adapters.mock_media:MockMediaAdapter",
     "direct_model": "adapters.direct_model:DirectModelAdapter",
+    "colab_media": "adapters.colab_media:ColabMediaAdapter",
 }
 
 SCHEMA_VERSION = "1.0"
@@ -942,6 +943,8 @@ def execute_run(
             item["provider"] = item_res.get("provider")
             item["model"] = item_res.get("model")
             item["seed"] = item_res.get("seed")
+            if item_res.get("full_prompt") is not None:
+                item["full_prompt"] = item_res.get("full_prompt")
             item["error"] = item_res.get("error")
 
         manifest["status"] = _derive_manifest_status(items)
@@ -1247,6 +1250,17 @@ def sync_run(
                 if isinstance(raw_meta.get("resolved"), dict)
                 else (profile_options if isinstance(profile_options, dict) else {})
             )
+            raw_full_prompt = raw_meta.get("full_prompt")
+            item_full_prompt = item.get("full_prompt")
+            resolved_full_prompt = (
+                raw_full_prompt
+                if isinstance(raw_full_prompt, str) and raw_full_prompt
+                else (
+                    item_full_prompt
+                    if isinstance(item_full_prompt, str) and item_full_prompt
+                    else spec_pro.get("full_prompt", spec_pro.get("prompt"))
+                )
+            )
             meta_payload = build_standard_meta(
                 unit_id=uid,
                 run_id=run_id,
@@ -1256,7 +1270,7 @@ def sync_run(
                 model=item.get("model"),
                 seed=item.get("seed"),
                 prompt=spec_pro.get("prompt"),
-                full_prompt=spec_pro.get("full_prompt", spec_pro.get("prompt")),
+                full_prompt=resolved_full_prompt,
                 requested=spec_pro.get("params") if isinstance(spec_pro.get("params"), dict) else {},
                 resolved=resolved_cfg,
                 inputs=meta_inputs,

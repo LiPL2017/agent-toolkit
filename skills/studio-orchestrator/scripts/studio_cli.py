@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 try:
     from .adapter_loader import (
+        _import_studio_module,
         authorize_run,
         cancel_run,
         compile_run,
@@ -39,6 +40,7 @@ try:
     )
 except ImportError:
     from adapter_loader import (
+        _import_studio_module,
         authorize_run,
         cancel_run,
         compile_run,
@@ -135,6 +137,37 @@ def _handle_init(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "project": project,
         "bible": bible,
     }, 0
+
+
+def _handle_init_engine(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """处理 ``init-engine`` 子命令：冻结 ``work/engines/`` 脚本并记录双 SHA-256 指纹。"""
+    capabilities: list[str] | None = None
+    if args.capabilities is not None:
+        capabilities = [item.strip() for item in args.capabilities.split(",") if item.strip()]
+        if not capabilities:
+            raise ValueError("--capabilities 不能为空")
+
+    model_overrides: dict[str, str] = {}
+    for kv in args.model_override or []:
+        if "=" not in kv:
+            raise ValueError(f"--model-override 必须为 KEY=VALUE 格式: {kv!r}")
+        key, value = kv.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or not value:
+            raise ValueError(f"--model-override 键值不能为空: {kv!r}")
+        model_overrides[key] = value
+
+    studio_root = _parse_optional_path(args.studio_root)
+    colab_module = _import_studio_module("adapters.colab_media", studio_root=studio_root)
+    summary = colab_module.bootstrap_colab_engines(
+        _resolve_project_dir(args.project_dir),
+        capabilities=capabilities,
+        model_overrides=model_overrides or None,
+        gpu=args.gpu,
+        studio_root=studio_root,
+    )
+    return summary, 0
 
 
 def _handle_validate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -415,6 +448,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_studio_root_args(p_serve, include_extra_domains=True)
     p_serve.set_defaults(handler=_handle_serve)
+
+    # 15. init-engine
+    p_init_eng = subparsers.add_parser("init-engine", help="初始化并冻结 Colab GPU 引擎与双 SHA-256 指纹")
+    p_init_eng.add_argument("--project-dir", required=True, help="项目目录")
+    p_init_eng.add_argument(
+        "--capabilities",
+        default=None,
+        help="逗号分隔的能力列表（默认 image_generation,single_image_edit）",
+    )
+    p_init_eng.add_argument(
+        "--gpu",
+        choices=["l4", "a100"],
+        default="l4",
+        help="目标 GPU 规格（默认 l4，严禁 T4 与 high-mem）",
+    )
+    p_init_eng.add_argument(
+        "--model-override",
+        action="append",
+        default=[],
+        help="覆盖模板 MODEL_ID，格式 KEY=VALUE（可重复，KEY 为能力或 script_id）",
+    )
+    _add_studio_root_args(p_init_eng, include_extra_domains=False)
+    p_init_eng.set_defaults(handler=_handle_init_engine)
 
     return parser
 

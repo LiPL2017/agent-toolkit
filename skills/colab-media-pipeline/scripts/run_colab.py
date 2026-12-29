@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -129,6 +130,23 @@ def _win_hidden_kwargs() -> dict:
         "creationflags": subprocess.CREATE_NO_WINDOW,
         "startupinfo": si,
     }
+
+
+def _redact_proxy_url(proxy_url: str) -> str:
+    """使用 urlsplit 脱敏代理 URL 中的用户名与密码，避免凭证落入终端日志。"""
+    parsed = urllib.parse.urlsplit(proxy_url)
+    if parsed.username is None and parsed.password is None:
+        return proxy_url
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        return urllib.parse.urlunsplit((parsed.scheme, "***", "", "", ""))
+    auth_mask = "***:***" if parsed.password is not None else "***"
+    netloc = f"{auth_mask}@{host}:{port}" if port is not None else f"{auth_mask}@{host}"
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 def _redact_cmd(cmd: list[str]) -> str:
@@ -425,7 +443,7 @@ def run_remote_engine_background(
         dry_run=dry_run,
         capture=True,
         input_text=launch_code,
-        net_retries=3,
+        net_retries=1,
         cmd_timeout=75,
     )
     if res.stdout:
@@ -612,7 +630,7 @@ def main() -> int:
     proxy_url = resolve_proxy(args.proxy, args.no_proxy)
     env = build_env(proxy_url)
     if proxy_url:
-        print(f"[run_colab] Using proxy: {proxy_url}", flush=True)
+        print(f"[run_colab] Using proxy: {_redact_proxy_url(proxy_url)}", flush=True)
 
     tasks_path = Path(args.tasks)
     if not tasks_path.is_absolute():
