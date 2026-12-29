@@ -25,7 +25,6 @@ import threading
 import time
 import urllib.parse
 import uuid
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -43,7 +42,9 @@ try:
         StudioError,
         atomic_write_json,
         ensure_within,
+        is_secret_key,
         read_json,
+        utc_now_iso,
         validate_identifier,
     )
 except ImportError:
@@ -59,7 +60,9 @@ except ImportError:
         StudioError,
         atomic_write_json,
         ensure_within,
+        is_secret_key,
         read_json,
+        utc_now_iso,
         validate_identifier,
     )
 
@@ -126,51 +129,6 @@ _EXT_MIME_FALLBACK: dict[str, str] = {
 # 审批记录归档文件名匹配正则
 _REVIEW_FILE_RE = re.compile(r"^rev_(\d+)\.json$")
 
-# 脱敏字段规则（确保 /api/state 不泄露任何密钥、令牌或凭证）
-_SECRET_EXACT_KEYS: frozenset[str] = frozenset(
-    {
-        "api_key",
-        "apikey",
-        "api_key_env",
-        "secret",
-        "secret_key",
-        "encryption_key",
-        "password",
-        "passwd",
-        "token",
-        "access_token",
-        "auth_token",
-        "refresh_token",
-        "id_token",
-        "studio_token",
-        "authorization",
-        "bearer",
-        "credential",
-        "credentials",
-        "private_key",
-        "access_key",
-        "client_secret",
-    }
-)
-_SECRET_SUBSTRINGS: tuple[str, ...] = (
-    "api_key",
-    "apikey",
-    "secret",
-    "password",
-    "passwd",
-    "credential",
-    "private_key",
-    "access_key",
-    "authorization",
-)
-_SECRET_SUFFIXES: tuple[str, ...] = (
-    "_token",
-    "_secret",
-    "_password",
-    "_api_key",
-    "_credential",
-)
-
 _TOKEN_META_PLACEHOLDER = '<meta name="studio-token" content="">'
 _INDEX_CSP = (
     "default-src 'self'; "
@@ -184,28 +142,13 @@ _INDEX_CSP = (
 )
 
 
-def _utc_now_iso() -> str:
-    """返回当前 UTC ISO-8601 时间戳。"""
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _is_secret_key(key: str) -> bool:
-    """判断字典键名是否属于敏感凭证字段。"""
-    lowered = key.lower()
-    if lowered in _SECRET_EXACT_KEYS:
-        return True
-    if lowered.endswith(_SECRET_SUFFIXES):
-        return True
-    return any(marker in lowered for marker in _SECRET_SUBSTRINGS)
-
-
 def _strip_secrets(value: Any) -> Any:
     """递归移除任意嵌套结构中的敏感密钥与令牌字段。"""
     if isinstance(value, dict):
         return {
             k: _strip_secrets(v)
             for k, v in value.items()
-            if isinstance(k, str) and not _is_secret_key(k)
+            if isinstance(k, str) and not is_secret_key(k, allow_api_key_env=False)
         }
     if isinstance(value, list):
         return [_strip_secrets(item) for item in value]
@@ -1122,7 +1065,7 @@ def _make_handler_class() -> type[BaseHTTPRequestHandler]:
                     "review_id": review_id,
                     "gate_id": gate_id,
                     "base_project_revision": base_rev,
-                    "submitted_at": _utc_now_iso(),
+                    "submitted_at": utc_now_iso(),
                     "gate_decision": gate_decision,
                     "global_comment_plain": global_comment,
                     "unit_decisions": normalized_decisions,
@@ -1184,7 +1127,7 @@ def start_background_server(
         "pid": os.getpid(),
         "port": port,
         "token": token,
-        "started_at": _utc_now_iso(),
+        "started_at": utc_now_iso(),
         "project_dir": str(proj_dir),
     }
 

@@ -10,11 +10,61 @@ import os
 import re
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 # 合法标识符正则：小写字母或数字开头，后接小写字母、数字、下划线或短横线
 _IDENTIFIER_RE = re.compile(r"[a-z0-9][a-z0-9_-]*", re.ASCII)
+
+# 敏感键名 camelCase 边界切分正则
+_CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
+
+# 敏感配置字段规则（精确键、子串、后缀并集，统一用于配置快照与 Web 面板脱敏）
+_SECRET_EXACT_KEYS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "secret",
+        "secret_key",
+        "encryption_key",
+        "password",
+        "passwd",
+        "token",
+        "access_token",
+        "auth_token",
+        "refresh_token",
+        "id_token",
+        "studio_token",
+        "authorization",
+        "bearer",
+        "credential",
+        "credentials",
+        "private_key",
+        "access_key",
+        "client_secret",
+    }
+)
+_SECRET_SUBSTRINGS: tuple[str, ...] = (
+    "api_key",
+    "apikey",
+    "secret",
+    "password",
+    "passwd",
+    "credential",
+    "private_key",
+    "access_key",
+    "authorization",
+)
+_SECRET_SUFFIXES: tuple[str, ...] = (
+    "_token",
+    "_secret",
+    "_password",
+    "_api_key",
+    "_credential",
+)
 
 
 class StudioError(Exception):
@@ -27,6 +77,52 @@ class SecurityError(StudioError):
 
 class LockTimeoutError(StudioError):
     """获取项目级互斥写锁超时。"""
+
+
+def utc_now_iso() -> str:
+    """返回当前 UTC ISO-8601 时间戳字符串。"""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_secret_key_name(key: str) -> str:
+    """将短横线、空白与 camelCase 键名归一化为小写 ``snake_case``。"""
+    step = _CAMEL_UPPER_BOUNDARY_RE.sub(r"\1_\2", key)
+    step = _CAMEL_LOWER_BOUNDARY_RE.sub(r"\1_\2", step)
+    return re.sub(r"[-_\s]+", "_", step).strip("_").lower()
+
+
+def is_secret_key(key: str, *, allow_api_key_env: bool = False) -> bool:
+    """判断配置或响应键名是否属于敏感凭证字段。
+
+    支持短横线、空白与 camelCase 归一化；当键名归一化为 ``api_key_env`` 时，
+    仅在 ``allow_api_key_env=True``（如适配器配置快照保留环境变量名引用）时放行。
+    """
+    normalized = normalize_secret_key_name(key)
+    if normalized == "api_key_env":
+        return not allow_api_key_env
+    if normalized in _SECRET_EXACT_KEYS or normalized.endswith(_SECRET_SUFFIXES):
+        return True
+    return any(marker in normalized for marker in _SECRET_SUBSTRINGS)
+
+
+def strip_url_credentials(raw_url: str) -> str | None:
+    """校验并剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment。
+
+    仅接受包含合法主机名与端口的 ``http``/``https`` URL，非法或非 HTTP(S) URL 返回 ``None``。
+    """
+    stripped = raw_url.strip()
+    if not stripped:
+        return None
+    parsed = urlsplit(stripped)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    netloc = f"{host}:{port}" if port is not None else host
+    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
 
 
 def validate_identifier(value: str, label: str = "id") -> str:

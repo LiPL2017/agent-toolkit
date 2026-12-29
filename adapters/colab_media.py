@@ -21,14 +21,30 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import uuid
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .base import AdapterError, BaseAdapter
+from .base import (
+    AdapterError,
+    BaseAdapter,
+    atomic_copy_file as _atomic_copy_file,
+    build_item_result,
+    ensure_within as _ensure_within,
+    get_options as _get_options,
+    reject_high_mem as _reject_high_mem,
+    resolve_studio_root as _resolve_studio_root,
+    safe_child_path as _safe_child_path,
+    safe_unit_dir as _safe_unit_dir,
+    sanitize_session_name as _sanitize_session_name,
+    validate_gpu_value as _validate_gpu_value,
+    write_json_lf as _write_json_lf,
+)
+
+_build_item_result = partial(build_item_result, include_full_prompt=True)
 
 # 受信任 Colab 渲染脚本注册表：仅允许按逻辑 ID 映射到固定模板文件名
 TRUSTED_COLAB_SCRIPTS: dict[str, dict[str, str]] = {
@@ -57,7 +73,6 @@ CAPABILITY_DEFAULT_SCRIPT_ID: dict[str, str] = {
     "video_generation": "render_videos",
 }
 
-_ALLOWED_GPUS: frozenset[str] = frozenset({"l4", "a100"})
 _DEFAULT_GPU = "l4"
 _DEFAULT_BOOTSTRAP_CAPABILITIES: tuple[str, ...] = (
     "image_generation",
@@ -65,7 +80,6 @@ _DEFAULT_BOOTSTRAP_CAPABILITIES: tuple[str, ...] = (
 )
 _PLACEHOLDER_MARKER = "REPLACE_WITH_YOUR_"
 _MODEL_ID_RE = re.compile(r'^(MODEL_ID\s*=\s*)(["\'])(?:\\.|(?!\2).)*\2', re.MULTILINE)
-_SESSION_SANITIZE_RE = re.compile(r"[^a-z0-9-]+")
 _SINGLE_ASSET_KEYS: tuple[str, ...] = (
     "image",
     "ref_image",
@@ -91,25 +105,6 @@ _DEFAULT_VIDEO_ARTIFACT: dict[str, str] = {
 }
 
 
-def _ensure_within(root: Path, target: str | Path) -> Path:
-    """校验目标路径解析后严格位于 ``root`` 目录之内，防止路径穿越。"""
-    if not isinstance(target, (str, Path)):
-        raise AdapterError(f"非法路径类型: {type(target).__name__}")
-    raw_target = str(target)
-    if "\x00" in raw_target:
-        raise AdapterError("路径包含非法空字节")
-    root_resolved = Path(root).expanduser().resolve()
-    target_path = Path(target)
-    target_resolved = (
-        target_path.resolve()
-        if target_path.is_absolute()
-        else (root_resolved / target_path).resolve()
-    )
-    if not target_resolved.is_relative_to(root_resolved):
-        raise AdapterError(f"路径越界拒绝访问: {raw_target!r}")
-    return target_resolved
-
-
 def _compute_file_sha256(path: Path) -> str:
     """分块计算文件真实 SHA-256 指纹（带 ``sha256:`` 前缀，与 ``contract.py`` 一致）。"""
     digest = hashlib.sha256()
@@ -117,79 +112,6 @@ def _compute_file_sha256(path: Path) -> str:
         while chunk := fh.read(65536):
             digest.update(chunk)
     return "sha256:" + digest.hexdigest()
-
-
-def _write_json_lf(path: Path, data: Any) -> None:
-    """以 UTF-8 编码和 LF 换行符原子写入 JSON 文件。"""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.parent / f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-    try:
-        with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def _atomic_copy_file(src: Path, dst: Path) -> None:
-    """以同目录临时文件 + fsync + os.replace 方式原子复制文件。"""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = dst.parent / f".{dst.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-    try:
-        with src.open("rb") as in_fh, tmp_path.open("wb") as out_fh:
-            shutil.copyfileobj(in_fh, out_fh, length=65536)
-            out_fh.flush()
-            os.fsync(out_fh.fileno())
-        os.replace(tmp_path, dst)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def _safe_unit_dir(raw_root: Path, unit_id: str) -> Path:
-    """校验 ``unit_id`` 为单个安全目录名并返回 ``raw/<unit_id>``。"""
-    if (
-        not unit_id
-        or unit_id in (".", "..")
-        or "/" in unit_id
-        or "\\" in unit_id
-        or "\x00" in unit_id
-    ):
-        raise AdapterError(f"非法的 unit_id: {unit_id!r}")
-    return _ensure_within(raw_root, unit_id)
-
-
-def _safe_child_path(base_dir: Path, relative_name: str, label: str) -> Path:
-    """校验相对文件名不越出目标目录且不指向目录本身。"""
-    if not relative_name or "\x00" in relative_name:
-        raise AdapterError(f"非法的{label}: {relative_name!r}")
-    base_resolved = base_dir.resolve()
-    candidate = _ensure_within(base_resolved, relative_name)
-    if candidate == base_resolved:
-        raise AdapterError(f"{label}不能指向目录本身: {relative_name!r}")
-    return candidate
-
-
-def _resolve_studio_root(explicit_root: Path | None = None) -> Path:
-    """解析受信任 ``STUDIO_ROOT`` 根目录并验证领域包锚点存在。"""
-    if explicit_root is not None:
-        candidate = Path(explicit_root).expanduser().resolve()
-    else:
-        env_home = os.environ.get("STUDIO_HOME", "").strip()
-        if env_home:
-            candidate = Path(env_home).expanduser().resolve()
-        else:
-            candidate = Path(__file__).resolve().parents[1]
-    if not (candidate / "domains" / "film-commercial" / "domain.json").is_file():
-        raise AdapterError(
-            f"无效的 STUDIO_ROOT（缺少 domains/film-commercial/domain.json）: {candidate}"
-        )
-    return candidate
 
 
 def _load_studio_paths_module(studio_root: Path | None = None) -> tuple[Any, Path]:
@@ -210,41 +132,6 @@ def _load_studio_paths_module(studio_root: Path | None = None) -> tuple[Any, Pat
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module, root
-
-
-def _get_options(profile: dict[str, Any] | None) -> dict[str, Any]:
-    """安全提取 ``profile['options']`` 字典。"""
-    if not isinstance(profile, dict):
-        return {}
-    options = profile.get("options")
-    return options if isinstance(options, dict) else {}
-
-
-def _reject_high_mem(profile: dict[str, Any] | None) -> None:
-    """严禁任何 ``high_mem`` / ``high-mem`` 配置进入 Colab GPU 调度。"""
-    if not isinstance(profile, dict):
-        return
-    options = _get_options(profile)
-    for container in (profile, options):
-        for key in ("high_mem", "high-mem"):
-            if container.get(key):
-                raise AdapterError(f"严禁启用 {key} 模式（禁止使用 --high-mem）")
-
-
-def _validate_gpu_value(raw_gpu: Any) -> str:
-    """校验 GPU 型号仅允许 ``l4`` 或 ``a100``，禁止 T4 与 high-mem 变体。"""
-    if raw_gpu is None:
-        return _DEFAULT_GPU
-    if not isinstance(raw_gpu, str):
-        raise AdapterError(f"非法的 GPU 配置类型: {raw_gpu!r}")
-    normalized = raw_gpu.strip().lower()
-    if "high-mem" in normalized or "high_mem" in normalized:
-        raise AdapterError(f"严禁使用 high-mem GPU 配置: {raw_gpu!r}")
-    if normalized not in _ALLOWED_GPUS:
-        raise AdapterError(
-            f"不支持的 GPU 型号 {raw_gpu!r}（仅允许 'l4' 或 'a100'，严禁回退 T4）"
-        )
-    return normalized
 
 
 def _resolve_gpu(profile: dict[str, Any] | None) -> str:
@@ -385,13 +272,6 @@ def _map_task_inputs(
     return mapped
 
 
-def _sanitize_session_name(run_id: str, script_id: str) -> str:
-    """生成唯一且仅包含小写字母、数字与短横线的 Colab 会话名。"""
-    raw = f"studio-{run_id}-{script_id}".lower().replace("_", "-")
-    cleaned = _SESSION_SANITIZE_RE.sub("-", raw).strip("-")
-    return cleaned or "studio-colab"
-
-
 def _pick_primary_artifact(item: dict[str, Any], mode: str) -> dict[str, Any]:
     """选择主预期产物定义（优先 ``role == 'primary'``）。"""
     expected = item.get("expected_artifacts")
@@ -402,30 +282,6 @@ def _pick_primary_artifact(item: dict[str, Any], mode: str) -> dict[str, Any]:
         if isinstance(expected[0], dict):
             return expected[0]
     return _DEFAULT_VIDEO_ARTIFACT if mode == "videos" else _DEFAULT_IMAGE_ARTIFACT
-
-
-def _build_item_result(
-    *,
-    item_status: str,
-    provider: str,
-    model: str | None = None,
-    seed: int | None = None,
-    full_prompt: str | None = None,
-    raw_outputs: dict[str, str] | None = None,
-    raw_meta_path: str | None = None,
-    error: str | None = None,
-) -> dict[str, Any]:
-    """构造符合 ``BaseAdapter.execute_batch`` 契约的单单元结果字典。"""
-    return {
-        "item_status": item_status,
-        "provider": provider,
-        "model": model,
-        "seed": seed,
-        "full_prompt": full_prompt,
-        "raw_outputs": raw_outputs if raw_outputs is not None else {},
-        "raw_meta_path": raw_meta_path,
-        "error": error,
-    }
 
 
 def bootstrap_colab_engines(

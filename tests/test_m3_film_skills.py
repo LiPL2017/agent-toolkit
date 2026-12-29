@@ -2,56 +2,30 @@
 
 from __future__ import annotations
 
-import json
-import re
 import sys
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 SCRIPTS_DIR = SKILLS_DIR / "studio-orchestrator" / "scripts"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from helpers import (  # noqa: E402
+    extract_json_blocks as _extract_json_blocks,
+    parse_frontmatter as _parse_frontmatter,
+)
 
 M3_SKILLS: tuple[str, ...] = (
     "film-motion-director",
     "film-sound-designer",
     "film-post-editor",
 )
-
-_JSON_BLOCK_RE = re.compile(
-    r"^[ \t]*```json\s*\n(.*?)\n[ \t]*```", re.DOTALL | re.MULTILINE
-)
-
-
-def _parse_frontmatter(skill_md: Path) -> dict[str, str]:
-    """使用纯标准库解析 SKILL.md 顶部的 YAML frontmatter。"""
-    text = skill_md.read_text(encoding="utf-8")
-    assert text.startswith("---\n"), f"{skill_md} 缺少起始 YAML frontmatter 分隔符 '---'"
-    end_idx = text.find("\n---\n", 4)
-    assert end_idx != -1, f"{skill_md} 缺少结束 YAML frontmatter 分隔符 '---'"
-
-    fields: dict[str, str] = {}
-    for raw_line in text[4:end_idx].splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        assert ":" in line, f"{skill_md} frontmatter 行格式非法: {raw_line!r}"
-        key, val = line.split(":", 1)
-        fields[key.strip()] = val.strip().strip('"').strip("'")
-    return fields
-
-
-def _extract_json_blocks(markdown_text: str) -> list[dict[str, Any]]:
-    """提取 Markdown 中所有 fenced json 代码块并解析为 JSON 对象。"""
-    blocks: list[dict[str, Any]] = []
-    for match in _JSON_BLOCK_RE.finditer(markdown_text):
-        parsed = json.loads(match.group(1))
-        assert isinstance(parsed, dict), "每个 ```json 示例块都应解析为 JSON 对象"
-        blocks.append(parsed)
-    return blocks
 
 
 def _assert_no_forbidden_keys(obj: Any, *, skill_name: str, path: str = "$") -> None:

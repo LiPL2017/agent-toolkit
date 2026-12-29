@@ -14,17 +14,26 @@
 
 from __future__ import annotations
 
-import json
-import math
-import os
 import shutil
 import subprocess
-import uuid
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .base import AdapterError, BaseAdapter
+from .base import (
+    AdapterError,
+    BaseAdapter,
+    build_item_result,
+    ensure_within as _ensure_within,
+    get_options as _get_options,
+    is_finite_number as _is_finite_number,
+    safe_child_path as _safe_child_path,
+    safe_unit_dir as _safe_unit_dir,
+    write_json_lf as _write_json_lf,
+)
+
+_build_item_result = partial(build_item_result, provider="local_ffmpeg")
 
 _ALLOWED_POSITIONS: frozenset[str] = frozenset(
     {
@@ -89,50 +98,6 @@ _OVERLAY_LOGO_POS: dict[str, str] = {
 }
 
 
-def _ensure_within(root: Path, target: str | Path) -> Path:
-    """校验目标路径解析后严格位于 ``root`` 目录内，防止路径穿越与空字节注入。"""
-    if not isinstance(target, (str, Path)):
-        raise AdapterError(f"非法路径类型: {type(target).__name__}")
-    raw_target = str(target)
-    if not raw_target.strip() or "\x00" in raw_target:
-        raise AdapterError(f"非法或空路径: {raw_target!r}")
-    root_resolved = Path(root).expanduser().resolve()
-    target_path = Path(raw_target.strip()) if isinstance(target, str) else target
-    target_resolved = (
-        target_path.resolve()
-        if target_path.is_absolute()
-        else (root_resolved / target_path).resolve()
-    )
-    if not target_resolved.is_relative_to(root_resolved):
-        raise AdapterError(f"路径越界拒绝访问: {raw_target!r}")
-    return target_resolved
-
-
-def _safe_child_path(base_dir: Path, relative_name: str, label: str) -> Path:
-    """校验相对文件名不越出目标目录且不指向目录本身。"""
-    if not isinstance(relative_name, str) or not relative_name.strip() or "\x00" in relative_name:
-        raise AdapterError(f"非法的{label}: {relative_name!r}")
-    base_resolved = base_dir.resolve()
-    candidate = _ensure_within(base_resolved, relative_name)
-    if candidate == base_resolved:
-        raise AdapterError(f"{label}不能指向目录本身: {relative_name!r}")
-    return candidate
-
-
-def _safe_unit_dir(raw_root: Path, unit_id: str) -> Path:
-    """校验 ``unit_id`` 为单个安全目录名并返回 ``raw/<unit_id>`` 路径。"""
-    if (
-        not isinstance(unit_id, str)
-        or not unit_id
-        or unit_id in (".", "..")
-        or "/" in unit_id
-        or "\\" in unit_id
-        or "\x00" in unit_id
-    ):
-        raise AdapterError(f"非法的 unit_id: {unit_id!r}")
-    return _safe_child_path(raw_root, unit_id, label="unit_id")
-
-
 def _validate_existing_input_file(proj_dir: Path, raw_path: Any, label: str) -> Path:
     """校验输入文件路径位于项目目录内且真实存在为普通文件。"""
     if not isinstance(raw_path, str) or not raw_path.strip():
@@ -170,40 +135,10 @@ def _escape_filter_path(path: Path) -> str:
     return _escape_filter_value(path.resolve().as_posix())
 
 
-def _is_finite_number(value: Any) -> bool:
-    """判断值是否为非布尔有限数值（``int`` 或 ``float``）。"""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
-
-
 def _format_num(value: float) -> str:
     """将浮点数格式化为无科学计数法且去除多余尾零的紧凑字符串。"""
     text = f"{float(value):.6f}".rstrip("0").rstrip(".")
     return "0" if text in ("", "-0") else text
-
-
-def _write_json_lf(path: Path, data: Any) -> None:
-    """以 UTF-8 编码和 LF 换行符原子写入 JSON 文件。"""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.parent / f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-    try:
-        with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def _get_options(profile: dict[str, Any] | None) -> dict[str, Any]:
-    """安全提取 ``profile['options']`` 字典。"""
-    if not isinstance(profile, dict):
-        return {}
-    options = profile.get("options")
-    return options if isinstance(options, dict) else {}
 
 
 def _resolve_timeout_sec(profile: dict[str, Any] | None) -> float:
@@ -539,25 +474,6 @@ def _compile_unit_command(
             "has_lut": lut_path is not None,
             "overlay_count": len(overlays),
         },
-    }
-
-
-def _build_item_result(
-    *,
-    item_status: str,
-    raw_outputs: dict[str, str] | None = None,
-    raw_meta_path: str | None = None,
-    error: str | None = None,
-) -> dict[str, Any]:
-    """构造符合 ``BaseAdapter.execute_batch`` 契约的单单元结果字典。"""
-    return {
-        "item_status": item_status,
-        "provider": "local_ffmpeg",
-        "model": None,
-        "seed": None,
-        "raw_outputs": raw_outputs if raw_outputs is not None else {},
-        "raw_meta_path": raw_meta_path,
-        "error": error,
     }
 
 

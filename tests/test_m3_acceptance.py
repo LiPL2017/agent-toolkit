@@ -13,22 +13,25 @@ from __future__ import annotations
 
 import http.client
 import json
-import struct
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 SCRIPTS_DIR = REPO_ROOT / "skills" / "studio-orchestrator" / "scripts"
 
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from helpers import make_valid_png as _make_valid_png  # noqa: E402
 
 from adapter_loader import (  # noqa: E402
     AuthorizationError,
@@ -50,24 +53,6 @@ from contract import (  # noqa: E402
 from state_machine import apply_critic_result, apply_review  # noqa: E402
 from studio_paths import read_json  # noqa: E402
 import web_server  # noqa: E402
-
-
-def _make_valid_png(rgb: tuple[int, int, int] = (24, 96, 180)) -> bytes:
-    """构造最小合法 4x4 RGB PNG 字节流，仅依赖 Python 标准库。"""
-
-    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack("!I", len(data)) + chunk_type + data + struct.pack("!I", crc)
-
-    ihdr = struct.pack("!IIBBBBB", 4, 4, 8, 2, 0, 0, 0)
-    raw = (b"\x00" + bytes(rgb) * 4) * 4
-    idat = zlib.compress(raw)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", ihdr)
-        + _chunk(b"IDAT", idat)
-        + _chunk(b"IEND", b"")
-    )
 
 
 def _get_unit(project: dict[str, Any], unit_id: str) -> dict[str, Any]:
