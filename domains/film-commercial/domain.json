@@ -2,21 +2,23 @@
   "schema_version": "1.0",
   "domain_id": "film-commercial",
   "display_name": "产品广告短片",
-  "description": "面向产品卖点呈现的电影级广告制作管线，支持零门槛参考图输入与单镜精准返工（M1 离线 Mock 验证版）。",
+  "description": "面向产品卖点呈现的电影级广告制作管线，支持零门槛参考图输入与单镜精准返工。",
   "unit_label": "镜头",
   "group_label": "场次",
   "default_engine_profiles": {
     "image_generation": {
-      "adapter": "mock_media",
-      "alternatives": ["direct_model", "colab_media"],
+      "adapter": "direct_model",
+      "execution_mode": "http_api",
+      "alternatives": ["colab_media", "mock_media"],
       "options": {
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
       }
     },
     "single_image_edit": {
-      "adapter": "mock_media",
-      "alternatives": ["direct_model", "colab_media"],
+      "adapter": "direct_model",
+      "execution_mode": "http_api",
+      "alternatives": ["colab_media", "mock_media"],
       "options": {
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
@@ -28,7 +30,7 @@
       "id": "intake",
       "title_plain": "需求与参考素材收集",
       "kind": "intake",
-      "skills": ["studio-orchestrator"],
+      "skills": ["film-commercial-director", "film-art-director"],
       "ui_widget": "intake_upload",
       "gate": null
     },
@@ -36,7 +38,7 @@
       "id": "plan",
       "title_plain": "创意方案与分镜规划",
       "kind": "plan",
-      "skills": ["studio-orchestrator"],
+      "skills": ["film-commercial-director", "film-art-director"],
       "ui_widget": "plan_cards",
       "gate": {
         "id": "gate_1_plan",
@@ -49,7 +51,7 @@
       "id": "keyframe_production",
       "title_plain": "画面定稿（母版首帧生成）",
       "kind": "unit_production",
-      "skills": ["studio-orchestrator"],
+      "skills": ["film-cinematographer"],
       "supported_capabilities": ["image_generation", "single_image_edit"],
       "critic": {
         "enabled": true,

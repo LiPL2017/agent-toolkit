@@ -417,6 +417,8 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
                 "film-commercial",
                 "--project-dir",
                 str(proj_dir),
+                "--adapter",
+                "mock_media",
                 "--studio-root",
                 str(REPO_ROOT),
             ]

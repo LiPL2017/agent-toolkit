@@ -22,6 +22,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 try:
     from .contract import (
@@ -73,6 +74,8 @@ except ImportError:
 # 受信任执行适配器注册表：严禁从用户 project.json 加载任意 Python 路径
 TRUSTED_ADAPTER_REGISTRY: dict[str, str] = {
     "mock_media": "adapters.mock_media:MockMediaAdapter",
+    "direct_model": "adapters.direct_model:DirectModelAdapter",
+    "colab_media": "adapters.colab_media:ColabMediaAdapter",
 }
 
 SCHEMA_VERSION = "1.0"
@@ -88,6 +91,12 @@ TERMINAL_ITEM_STATUSES: frozenset[str] = frozenset(
 
 _RUN_DIR_RE = re.compile(r"^run_(\d+)$")
 _AUTH_ID_RE = re.compile(r"^auth_(\d+)$")
+_CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
+_INVALID_URL_SENTINEL = "__INVALID_URL__"
+_URL_FIELDS: frozenset[str] = frozenset({"base_url", "api_url", "endpoint", "endpoint_url"})
 _SECRET_EXACT_KEYS: frozenset[str] = frozenset(
     {
         "api_key",
@@ -186,22 +195,69 @@ def _load_build_standard_meta(studio_root: Path | None = None) -> Any:
     return getattr(base_module, "build_standard_meta")
 
 
+def _normalize_secret_key_name(key: str) -> str:
+    """将短横线与 camelCase 键名归一化为小写 snake_case。"""
+    step = _CAMEL_UPPER_BOUNDARY_RE.sub(r"\1_\2", key)
+    step = _CAMEL_LOWER_BOUNDARY_RE.sub(r"\1_\2", step)
+    return re.sub(r"[-_\s]+", "_", step).strip("_").lower()
+
+
+def _strip_url_credentials(raw_url: str) -> str | None:
+    """校验并剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment；非法或非 HTTP(S) URL 返回 ``None``。"""
+    stripped = raw_url.strip()
+    if not stripped:
+        return None
+    parsed = urlsplit(stripped)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    netloc = f"{host}:{port}" if port is not None else host
+    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+
+
 def _is_secret_key(key: str) -> bool:
-    """判断配置键名是否属于敏感凭证字段，防止写入清单快照。"""
-    lowered = key.lower()
-    if lowered in _SECRET_EXACT_KEYS or lowered.endswith("_token"):
+    """判断配置键名是否属于敏感凭证字段（支持短横线与 camelCase 归一化，放行 ``api_key_env``）。"""
+    normalized = _normalize_secret_key_name(key)
+    if normalized == "api_key_env":
+        return False
+    if normalized in _SECRET_EXACT_KEYS or normalized.endswith("_token"):
         return True
-    return any(marker in lowered for marker in _SECRET_SUBSTRINGS)
+    return any(marker in normalized for marker in _SECRET_SUBSTRINGS)
 
 
 def _sanitize_profile(value: Any) -> Any:
-    """递归移除引擎配置中的敏感凭证字段，返回安全深拷贝。"""
+    """递归移除引擎配置中的敏感凭证字段并剥离/丢弃非法 URL，返回安全深拷贝。"""
     if isinstance(value, dict):
-        return {
-            k: _sanitize_profile(v)
-            for k, v in value.items()
-            if not (isinstance(k, str) and _is_secret_key(k))
-        }
+        sanitized: dict[Any, Any] = {}
+        for k, v in value.items():
+            if isinstance(k, str):
+                if _is_secret_key(k):
+                    continue
+                normalized = _normalize_secret_key_name(k)
+                if normalized == "api_key_env":
+                    if v is None:
+                        continue
+                    if isinstance(v, str) and (
+                        v == _INVALID_API_KEY_ENV_SENTINEL or _ENV_VAR_NAME_RE.fullmatch(v)
+                    ):
+                        sanitized[k] = v
+                    else:
+                        # 用非敏感哨兵占位，避免非法值泄漏且防止运行时静默回退至默认环境变量
+                        sanitized[k] = _INVALID_API_KEY_ENV_SENTINEL
+                    continue
+                if normalized in _URL_FIELDS and isinstance(v, str):
+                    cleaned_url = _strip_url_credentials(v)
+                    # 非法或非 http(s) URL 替换为哨兵，防止泄漏凭证且阻止运行时静默回退至公网默认端点
+                    sanitized[k] = (
+                        cleaned_url if cleaned_url is not None else _INVALID_URL_SENTINEL
+                    )
+                    continue
+            sanitized[k] = _sanitize_profile(v)
+        return sanitized
     if isinstance(value, list):
         return [_sanitize_profile(item) for item in value]
     return copy.deepcopy(value)
@@ -887,6 +943,8 @@ def execute_run(
             item["provider"] = item_res.get("provider")
             item["model"] = item_res.get("model")
             item["seed"] = item_res.get("seed")
+            if item_res.get("full_prompt") is not None:
+                item["full_prompt"] = item_res.get("full_prompt")
             item["error"] = item_res.get("error")
 
         manifest["status"] = _derive_manifest_status(items)
@@ -1192,6 +1250,17 @@ def sync_run(
                 if isinstance(raw_meta.get("resolved"), dict)
                 else (profile_options if isinstance(profile_options, dict) else {})
             )
+            raw_full_prompt = raw_meta.get("full_prompt")
+            item_full_prompt = item.get("full_prompt")
+            resolved_full_prompt = (
+                raw_full_prompt
+                if isinstance(raw_full_prompt, str) and raw_full_prompt
+                else (
+                    item_full_prompt
+                    if isinstance(item_full_prompt, str) and item_full_prompt
+                    else spec_pro.get("full_prompt", spec_pro.get("prompt"))
+                )
+            )
             meta_payload = build_standard_meta(
                 unit_id=uid,
                 run_id=run_id,
@@ -1201,7 +1270,7 @@ def sync_run(
                 model=item.get("model"),
                 seed=item.get("seed"),
                 prompt=spec_pro.get("prompt"),
-                full_prompt=spec_pro.get("full_prompt", spec_pro.get("prompt")),
+                full_prompt=resolved_full_prompt,
                 requested=spec_pro.get("params") if isinstance(spec_pro.get("params"), dict) else {},
                 resolved=resolved_cfg,
                 inputs=meta_inputs,

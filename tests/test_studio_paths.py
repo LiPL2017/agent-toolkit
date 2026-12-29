@@ -219,7 +219,7 @@ def test_project_lock_exclusive_and_clean_release(tmp_path: Path) -> None:
 
 
 def test_domain_packs_valid_minimal_schemas() -> None:
-    """film-commercial 与 report-brief 领域声明必须合法且符合 M1 规范。"""
+    """film-commercial（M2）与 report-brief（M1 夹具）领域声明必须合法且符合规范。"""
     film_path = REPO_ROOT / "domains" / "film-commercial" / "domain.json"
     report_path = REPO_ROOT / "tests" / "fixtures" / "domains" / "report-brief" / "domain.json"
 
@@ -233,8 +233,9 @@ def test_domain_packs_valid_minimal_schemas() -> None:
 
     for cap in ("image_generation", "single_image_edit"):
         profile = film["default_engine_profiles"][cap]
-        assert profile["adapter"] == "mock_media"
-        assert profile["alternatives"] == ["direct_model", "colab_media"]
+        assert profile["adapter"] == "direct_model"
+        assert profile["execution_mode"] == "http_api"
+        assert profile["alternatives"] == ["colab_media", "mock_media"]
 
     film_stages = {s["id"]: s for s in film["stages"]}
     assert film_stages["intake"]["ui_widget"] == "intake_upload"
