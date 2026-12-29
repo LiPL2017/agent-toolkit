@@ -297,12 +297,17 @@ def test_direct_model_openai_compatible_generation_and_single_image_edit(
 
         proj = read_json(project_dir / "project.json")
         by_id = {u["id"]: u for u in proj["units"]}
-        for uid, expected_seed in (("shot_01_kf", 1001), ("shot_02_edit", 1002)):
+        for uid, expected_requested_seed in (("shot_01_kf", 1001), ("shot_02_edit", 1002)):
             lineage = by_id[uid]["lineage"]
             assert lineage["resolved_adapter"] == "direct_model"
             assert lineage["resolved_provider"] == "openai_compatible"
             assert lineage["resolved_model"] == "gpt-image-test"
-            assert lineage["resolved_seed"] == expected_seed
+            # 服务端未显式返回 seed 时绝不伪造 resolved_seed；requested.seed 保持可审计
+            assert lineage["resolved_seed"] is None
+
+            meta = read_json(project_dir / "outputs" / uid / "v001" / "meta.json")
+            assert meta["seed"] is None
+            assert meta["requested"]["seed"] == expected_requested_seed
 
             raw_meta_text = (
                 project_dir / "outputs" / uid / "v001" / "raw.meta.json"
@@ -311,6 +316,7 @@ def test_direct_model_openai_compatible_generation_and_single_image_edit(
             raw_meta = json.loads(raw_meta_text)
             assert raw_meta["provider"] == "openai_compatible"
             assert raw_meta["model"] == "gpt-image-test"
+            assert raw_meta["seed"] is None
             assert raw_meta["http_status"] == 200
 
         assert secret not in (run_dir / "direct_jobs.json").read_text(encoding="utf-8")
@@ -789,3 +795,201 @@ def test_direct_model_host_native_delegation_end_to_end(tmp_path: Path) -> None:
     assert lineage["resolved_provider"] == "host"
     assert lineage["resolved_model"] is None
     assert lineage["resolved_seed"] is None
+
+
+def test_direct_model_blocks_http_redirect_and_marks_unknown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """付费 API 遭遇 307 重定向时严禁跟随跳转或重放 POST，不泄漏密钥且标记 unknown。"""
+    import adapter_loader
+
+    secret = "AIzaSy-redirect-must-not-leak-888"
+    monkeypatch.setenv("TEST_REDIRECT_GEMINI_KEY", secret)
+    target_hits: list[dict[str, Any]] = []
+
+    def target_handler(req: BaseHTTPRequestHandler, body: bytes) -> None:
+        del body
+        target_hits.append({"path": req.path, "headers": dict(req.headers.items())})
+        _send_json(req, 200, {"candidates": []})
+
+    with _LocalMockServer(target_handler) as target_srv:
+        def redirect_handler(req: BaseHTTPRequestHandler, body: bytes) -> None:
+            del body
+            req.send_response(307)
+            req.send_header(
+                "Location",
+                f"{target_srv.base_url}/redirected?leak={secret}",
+            )
+            req.send_header("Content-Length", "0")
+            req.end_headers()
+
+        with _LocalMockServer(redirect_handler) as srv:
+            profile = {
+                "adapter": "direct_model",
+                "execution_mode": "http_api",
+                "provider": "gemini_image",
+                "model": "gemini-2.5-flash-image",
+                "base_url": srv.base_url,
+                "api_key_env": "TEST_REDIRECT_GEMINI_KEY",
+            }
+            project_dir = _seed_project(
+                tmp_path,
+                units=[_make_unit("shot_redir")],
+                engine_profiles={"image_generation": profile},
+            )
+            manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+            run_id = manifest["run_id"]
+            adapter_loader.authorize_run(project_dir, run_id, max_dispatches=1)
+            exec_res = adapter_loader.execute_run(project_dir, run_id, studio_root=REPO_ROOT)
+
+            assert exec_res["status"] == "unknown"
+            assert exec_res["items"][0]["item_status"] == "unknown"
+            assert exec_res["items"][0]["error"] == "http_redirect_blocked_307"
+            assert target_hits == []
+            assert secret not in json.dumps(exec_res)
+
+
+def test_direct_model_malformed_api_key_env_fails_closed_without_default_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """非法 api_key_env 必须脱敏为哨兵并失败关闭，严禁静默回退到宿主 OPENAI_API_KEY。"""
+    import adapter_loader
+
+    default_secret = "sk-default-host-must-not-be-billed"
+    bad_env_secret = "sk-mistakenly-pasted-into-env-field"
+    monkeypatch.setenv("OPENAI_API_KEY", default_secret)
+    hits: list[dict[str, Any]] = []
+
+    def handler(req: BaseHTTPRequestHandler, body: bytes) -> None:
+        del body
+        hits.append({"path": req.path})
+        _send_json(req, 200, {"data": []})
+
+    with _LocalMockServer(handler) as srv:
+        profile = {
+            "adapter": "direct_model",
+            "execution_mode": "http_api",
+            "provider": "openai_compatible",
+            "model": "gpt-image-test",
+            "base_url": srv.base_url,
+            "api_key_env": bad_env_secret,
+        }
+        project_dir = _seed_project(
+            tmp_path,
+            units=[_make_unit("shot_bad_env")],
+            engine_profiles={"image_generation": profile},
+        )
+        manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+        run_id = manifest["run_id"]
+        run_dir = project_dir / "work" / "runs" / run_id
+
+        jobs_text = (run_dir / "direct_jobs.json").read_text(encoding="utf-8")
+        manifest_text = (run_dir / "manifest.json").read_text(encoding="utf-8")
+        assert bad_env_secret not in jobs_text
+        assert bad_env_secret not in manifest_text
+        assert manifest["profile"]["api_key_env"] == "__INVALID_API_KEY_ENV__"
+        assert json.loads(jobs_text)["jobs"][0]["api_key_env"] == "__INVALID_API_KEY_ENV__"
+
+        adapter_loader.authorize_run(project_dir, run_id, max_dispatches=1)
+        exec_res = adapter_loader.execute_run(project_dir, run_id, studio_root=REPO_ROOT)
+        assert exec_res["status"] == "failed"
+        assert exec_res["items"][0]["item_status"] == "failed"
+        assert exec_res["items"][0]["error"] == "invalid_api_key_env_name"
+        assert hits == []
+        assert default_secret not in json.dumps(exec_res)
+
+
+def test_direct_model_preserves_explicit_response_seed_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """服务端显式返回整数 seed 时保留真实值，未返回时严格保持 None。"""
+    import adapter_loader
+
+    monkeypatch.setenv("TEST_SEED_KEY", "sk-seed-test-key")
+    img_bytes = _make_valid_png((55, 66, 77))
+
+    def dispatch(req: BaseHTTPRequestHandler, body: bytes) -> None:
+        payload = json.loads(body.decode("utf-8"))
+        if "with-seed" in payload.get("prompt", ""):
+            _send_json(
+                req,
+                200,
+                {
+                    "seed": 4242,
+                    "data": [{"b64_json": base64.b64encode(img_bytes).decode("ascii")}],
+                },
+            )
+        else:
+            _send_json(
+                req,
+                200,
+                {"data": [{"b64_json": base64.b64encode(img_bytes).decode("ascii")}]},
+            )
+
+    with _LocalMockServer(dispatch) as srv:
+        profile = {
+            "adapter": "direct_model",
+            "execution_mode": "http_api",
+            "provider": "openai_compatible",
+            "model": "gpt-image-seed",
+            "base_url": srv.base_url,
+            "api_key_env": "TEST_SEED_KEY",
+        }
+        project_dir = _seed_project(
+            tmp_path,
+            units=[
+                _make_unit("shot_with_seed", prompt="with-seed test", seed=9999),
+                _make_unit("shot_no_seed", prompt="without seed test", seed=8888),
+            ],
+            engine_profiles={"image_generation": profile},
+        )
+        manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+        run_id = manifest["run_id"]
+        adapter_loader.authorize_run(project_dir, run_id, max_dispatches=2)
+        exec_res = adapter_loader.execute_run(project_dir, run_id, studio_root=REPO_ROOT)
+        assert exec_res["status"] == "succeeded"
+
+        by_id = {i["unit_id"]: i for i in exec_res["items"]}
+        assert by_id["shot_with_seed"]["seed"] == 4242
+        assert by_id["shot_no_seed"]["seed"] is None
+
+
+def test_adapter_loader_drops_malformed_and_non_http_url_credentials(tmp_path: Path) -> None:
+    """_strip_url_credentials 与 compile_run 必须丢弃非 http(s) 或畸形 URL，防止凭证写入 manifest.json。"""
+    import adapter_loader
+
+    assert adapter_loader._strip_url_credentials("api.example.com?key=sk-typo-1") is None
+    assert adapter_loader._strip_url_credentials("ftp://user:pass@host/path") is None
+    assert adapter_loader._strip_url_credentials("http://user:pass@host:badport/path") is None
+    assert (
+        adapter_loader._strip_url_credentials("https://user:pass@api.example.com:8443/v1?key=sk-2#frag")
+        == "https://api.example.com:8443/v1"
+    )
+
+    project_dir = _seed_project(
+        tmp_path,
+        units=[_make_unit("shot_bad_url")],
+        engine_profiles={
+            "image_generation": {
+                "adapter": "direct_model",
+                "execution_mode": "http_api",
+                "provider": "openai_compatible",
+                "model": "gpt-image-test",
+                "base_url": "ftp://user:secret-pass-999@host/path",
+                "options": {
+                    "endpoint_url": "api.example.com?key=sk-typo-secret-777",
+                },
+            }
+        },
+    )
+    manifest = adapter_loader.compile_run(project_dir, studio_root=REPO_ROOT)
+    manifest_text = (
+        project_dir / "work" / "runs" / manifest["run_id"] / "manifest.json"
+    ).read_text(encoding="utf-8")
+    assert "secret-pass-999" not in manifest_text
+    assert "sk-typo-secret-777" not in manifest_text
+    assert manifest["profile"]["base_url"] is None
+    assert manifest["profile"]["options"]["endpoint_url"] is None

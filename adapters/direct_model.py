@@ -50,6 +50,7 @@ _DEFAULT_EXPECTED_ARTIFACTS: list[dict[str, str]] = [
 ]
 
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
 _CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)\S+")
@@ -114,8 +115,12 @@ def _sanitize_url(raw_url: Any) -> str | None:
     parsed = urllib.parse.urlsplit(stripped)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
         return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
     host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
-    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    netloc = f"{host}:{port}" if port is not None else host
     clean_path = parsed.path.rstrip("/")
     return urllib.parse.urlunsplit((parsed.scheme, netloc, clean_path, "", ""))
 
@@ -132,8 +137,15 @@ def _sanitize_value(value: Any) -> Any:
                 continue
             normalized = _normalize_key_name(key)
             if normalized == "api_key_env":
-                if isinstance(val, str) and _ENV_VAR_NAME_RE.fullmatch(val):
+                if val is None:
+                    continue
+                if isinstance(val, str) and (
+                    val == _INVALID_API_KEY_ENV_SENTINEL or _ENV_VAR_NAME_RE.fullmatch(val)
+                ):
                     cleaned[key] = val
+                else:
+                    # 非法 api_key_env 替换为无效哨兵，既避免泄漏原值又阻止静默回退至默认环境变量
+                    cleaned[key] = _INVALID_API_KEY_ENV_SENTINEL
                 continue
             if normalized in _URL_FIELDS and isinstance(val, str):
                 cleaned[key] = _sanitize_url(val)
@@ -334,13 +346,33 @@ def _build_register_command(
     )
 
 
-def _extract_seed(spec_pro: dict[str, Any]) -> int | None:
-    """从 ``spec_pro.params.seed`` 提取整数种子，非整数或布尔值时返回 ``None``。"""
-    params = spec_pro.get("params") if isinstance(spec_pro.get("params"), dict) else {}
-    raw_seed = params.get("seed")
-    if isinstance(raw_seed, int) and not isinstance(raw_seed, bool):
-        return raw_seed
+def _extract_response_seed(payload: dict[str, Any], extra: dict[str, Any] | None = None) -> int | None:
+    """仅从服务端响应体显式返回的整数 ``seed`` 字段提取真实种子，绝不伪造。"""
+    for source in (payload, extra):
+        if not isinstance(source, dict):
+            continue
+        raw_seed = source.get("seed")
+        if isinstance(raw_seed, int) and not isinstance(raw_seed, bool):
+            return raw_seed
     return None
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """禁用 HTTP 重定向，防止付费 POST 被 307/308 重放或向跳转目标转发 API Key。"""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def _build_item_result(
@@ -465,10 +497,15 @@ class DirectModelAdapter(BaseAdapter):
             base_url = _sanitize_url(_extract_profile_field(item_profile, "base_url"))
             endpoint = _resolve_endpoint(provider, capability, model, base_url)
             raw_env_name = _extract_profile_field(item_profile, "api_key_env")
-            if isinstance(raw_env_name, str) and _ENV_VAR_NAME_RE.fullmatch(raw_env_name):
-                api_key_env: str | None = raw_env_name
-            else:
+            if raw_env_name is None:
                 api_key_env = _DEFAULT_API_KEY_ENV.get(provider) if provider else None
+            elif isinstance(raw_env_name, str) and (
+                raw_env_name != _INVALID_API_KEY_ENV_SENTINEL
+                and _ENV_VAR_NAME_RE.fullmatch(raw_env_name)
+            ):
+                api_key_env = raw_env_name
+            else:
+                api_key_env = _INVALID_API_KEY_ENV_SENTINEL
             timeout_raw = _extract_profile_field(item_profile, "timeout_sec")
 
             jobs.append(
@@ -533,7 +570,6 @@ class DirectModelAdapter(BaseAdapter):
             prompt = spec_pro.get("prompt")
             full_prompt = spec_pro.get("full_prompt", prompt)
             params = spec_pro.get("params") if isinstance(spec_pro.get("params"), dict) else {}
-            seed = _extract_seed(spec_pro)
 
             raw_profile = item.get("profile") or manifest.get("profile") or {}
             profile = raw_profile if isinstance(raw_profile, dict) else {}
@@ -545,20 +581,29 @@ class DirectModelAdapter(BaseAdapter):
             base_url = _sanitize_url(raw_base_url) if raw_base_url is not None else None
             endpoint = _resolve_endpoint(provider or None, capability, model, base_url)
             raw_env_name = _extract_profile_field(profile, "api_key_env")
-            api_key_env = (
-                raw_env_name.strip()
-                if isinstance(raw_env_name, str) and raw_env_name.strip()
-                else _DEFAULT_API_KEY_ENV.get(provider, "")
-            )
+            if raw_env_name is None:
+                api_key_env = _DEFAULT_API_KEY_ENV.get(provider, "")
+            elif isinstance(raw_env_name, str):
+                api_key_env = raw_env_name.strip()
+            else:
+                api_key_env = _INVALID_API_KEY_ENV_SENTINEL
 
             if dry_run:
+                dry_env_name = (
+                    api_key_env
+                    if (
+                        api_key_env != _INVALID_API_KEY_ENV_SENTINEL
+                        and _ENV_VAR_NAME_RE.fullmatch(api_key_env)
+                    )
+                    else None
+                )
                 results_items[unit_id] = {
                     "item_status": "succeeded",
                     "provider": provider or effective_mode,
                     "model": model,
-                    "seed": seed,
+                    "seed": None,
                     "endpoint": endpoint,
-                    "api_key_env": api_key_env if _ENV_VAR_NAME_RE.fullmatch(api_key_env) else None,
+                    "api_key_env": dry_env_name,
                     "raw_outputs": {},
                     "raw_meta_path": None,
                     "error": None,
@@ -572,7 +617,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider or "unknown",
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error=f"unsupported_provider:{provider}",
                 )
                 continue
@@ -583,7 +628,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error="invalid_base_url",
                 )
                 continue
@@ -596,18 +641,21 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error=f"invalid_timeout_sec:{exc}",
                 )
                 continue
 
-            if not _ENV_VAR_NAME_RE.fullmatch(api_key_env):
+            if (
+                api_key_env == _INVALID_API_KEY_ENV_SENTINEL
+                or not _ENV_VAR_NAME_RE.fullmatch(api_key_env)
+            ):
                 failed_count += 1
                 results_items[unit_id] = _build_item_result(
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error="invalid_api_key_env_name",
                 )
                 continue
@@ -619,7 +667,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error=f"missing_api_key_env:{api_key_env}",
                 )
                 continue
@@ -630,7 +678,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error="missing_model_for_gemini_image",
                 )
                 continue
@@ -650,7 +698,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status="failed",
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error=_redact_secret(str(exc), api_key),
                 )
                 continue
@@ -667,7 +715,7 @@ class DirectModelAdapter(BaseAdapter):
                         item_status="failed",
                         provider=provider,
                         model=model,
-                        seed=seed,
+                        seed=None,
                         error="missing_reference_image",
                     )
                     continue
@@ -683,7 +731,7 @@ class DirectModelAdapter(BaseAdapter):
                         item_status="failed",
                         provider=provider,
                         model=model,
-                        seed=seed,
+                        seed=None,
                         error=_redact_secret(f"invalid_reference_input:{exc}", api_key),
                     )
                     continue
@@ -711,8 +759,8 @@ class DirectModelAdapter(BaseAdapter):
                     ref_mime=ref_mime,
                 )
 
-            # 发起网络调用：4xx 标记 failed；5xx / 超时 / 断连 / 200 解析失败一律标记 unknown（T11）
-            item_status, http_status, image_bytes, err_msg = self._dispatch_and_decode(
+            # 发起网络调用：4xx 标记 failed；3xx 重定向 / 5xx / 超时 / 断连 / 200 解析失败一律标记 unknown（T11）
+            item_status, http_status, image_bytes, resolved_seed, err_msg = self._dispatch_and_decode(
                 req=req,
                 provider=provider,
                 api_key=api_key,
@@ -728,7 +776,7 @@ class DirectModelAdapter(BaseAdapter):
                     item_status=item_status,
                     provider=provider,
                     model=model,
-                    seed=seed,
+                    seed=None,
                     error=err_msg,
                 )
                 continue
@@ -740,7 +788,7 @@ class DirectModelAdapter(BaseAdapter):
                 "id": unit_id,
                 "provider": provider,
                 "model": model,
-                "seed": seed,
+                "seed": resolved_seed,
                 "prompt": prompt,
                 "full_prompt": full_prompt,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -754,7 +802,7 @@ class DirectModelAdapter(BaseAdapter):
                 item_status="succeeded",
                 provider=provider,
                 model=model,
-                seed=seed,
+                seed=resolved_seed,
                 raw_outputs={art_id: (Path("raw") / unit_id / expected_filename).as_posix()},
                 raw_meta_path=(Path("raw") / unit_id / "raw.meta.json").as_posix(),
                 error=None,
@@ -865,34 +913,48 @@ class DirectModelAdapter(BaseAdapter):
         provider: str,
         api_key: str,
         timeout_sec: float,
-    ) -> tuple[str, int | None, bytes | None, str | None]:
-        """发送 HTTP 请求并解码图片字节流，严格区分 ``failed``（4xx）与 ``unknown``（5xx/超时/断连）。"""
+    ) -> tuple[str, int | None, bytes | None, int | None, str | None]:
+        """发送禁重定向 HTTP 请求并解码图片字节流，区分 ``failed``（4xx）与 ``unknown``（3xx/5xx/超时/断连）。"""
         try:
-            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout_sec) as resp:
                 http_status = int(getattr(resp, "status", 200))
                 raw_body = resp.read()
         except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                return "unknown", exc.code, None, None, f"http_redirect_blocked_{exc.code}"
             snippet = _redact_secret(
                 _read_bounded_bytes(exc).decode("utf-8", errors="replace").strip(),
                 api_key,
             )
             status = "failed" if 400 <= exc.code < 500 else "unknown"
-            return status, exc.code, None, f"http_{exc.code}:{snippet}" if snippet else f"http_{exc.code}"
+            return (
+                status,
+                exc.code,
+                None,
+                None,
+                f"http_{exc.code}:{snippet}" if snippet else f"http_{exc.code}",
+            )
         except (TimeoutError, socket.timeout) as exc:
-            return "unknown", None, None, f"timeout:{_redact_secret(str(exc), api_key)}"
+            return "unknown", None, None, None, f"timeout:{_redact_secret(str(exc), api_key)}"
         except urllib.error.URLError as exc:
-            return "unknown", None, None, f"network_error:{_redact_secret(str(exc.reason), api_key)}"
+            return "unknown", None, None, None, f"network_error:{_redact_secret(str(exc.reason), api_key)}"
         except (http.client.HTTPException, OSError) as exc:
-            return "unknown", None, None, f"connection_error:{_redact_secret(str(exc), api_key)}"
+            return "unknown", None, None, None, f"connection_error:{_redact_secret(str(exc), api_key)}"
 
         # 服务端已返回 HTTP 200（可能已计费），后续解析或图片 URL 下载异常统一标为 unknown 避免重复扣费
         try:
             payload = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            return "unknown", http_status, None, f"invalid_json_response:{_redact_secret(str(exc), api_key)}"
+            return (
+                "unknown",
+                http_status,
+                None,
+                None,
+                f"invalid_json_response:{_redact_secret(str(exc), api_key)}",
+            )
 
         if not isinstance(payload, dict):
-            return "unknown", http_status, None, "invalid_response_payload"
+            return "unknown", http_status, None, None, "invalid_response_payload"
 
         if provider == "openai_compatible":
             return self._parse_openai_response(payload, http_status, api_key, timeout_sec)
@@ -904,28 +966,29 @@ class DirectModelAdapter(BaseAdapter):
         http_status: int,
         api_key: str,
         timeout_sec: float,
-    ) -> tuple[str, int, bytes | None, str | None]:
-        """解析 ``openai_compatible`` 响应中的 ``b64_json`` 或回退下载 ``url``。"""
+    ) -> tuple[str, int, bytes | None, int | None, str | None]:
+        """解析 ``openai_compatible`` 响应中的 ``b64_json`` 或回退下载 ``url``，不伪造 ``seed``。"""
         data = payload.get("data")
         if not isinstance(data, list) or not data or not isinstance(data[0], dict):
-            return "unknown", http_status, None, "missing_image_data"
+            return "unknown", http_status, None, None, "missing_image_data"
 
         first = data[0]
+        resolved_seed = _extract_response_seed(payload, first)
         b64_value = first.get("b64_json")
         if isinstance(b64_value, str) and b64_value.strip():
             try:
                 image_bytes = base64.b64decode(b64_value, validate=True)
             except (ValueError, base64.binascii.Error) as exc:
-                return "unknown", http_status, None, f"invalid_base64_image:{exc}"
+                return "unknown", http_status, None, None, f"invalid_base64_image:{exc}"
             if not image_bytes:
-                return "unknown", http_status, None, "empty_image_bytes"
-            return "succeeded", http_status, image_bytes, None
+                return "unknown", http_status, None, None, "empty_image_bytes"
+            return "succeeded", http_status, image_bytes, resolved_seed, None
 
         image_url = first.get("url")
         if isinstance(image_url, str) and image_url.strip():
             parsed = urllib.parse.urlsplit(image_url.strip())
             if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-                return "unknown", http_status, None, "invalid_image_download_url"
+                return "unknown", http_status, None, None, "invalid_image_download_url"
             # 下载签名图片 URL 时不附加 Authorization 请求头，防止向第三方 CDN 泄漏 API Key
             dl_req = urllib.request.Request(image_url.strip(), method="GET")
             try:
@@ -939,29 +1002,36 @@ class DirectModelAdapter(BaseAdapter):
                 http.client.HTTPException,
                 OSError,
             ) as exc:
-                return "unknown", http_status, None, f"image_download_error:{_redact_secret(str(exc), api_key)}"
+                return (
+                    "unknown",
+                    http_status,
+                    None,
+                    None,
+                    f"image_download_error:{_redact_secret(str(exc), api_key)}",
+                )
             if not image_bytes:
-                return "unknown", http_status, None, "empty_downloaded_image"
-            return "succeeded", http_status, image_bytes, None
+                return "unknown", http_status, None, None, "empty_downloaded_image"
+            return "succeeded", http_status, image_bytes, resolved_seed, None
 
-        return "unknown", http_status, None, "missing_b64_or_url"
+        return "unknown", http_status, None, None, "missing_b64_or_url"
 
     def _parse_gemini_response(
         self,
         payload: dict[str, Any],
         http_status: int,
         api_key: str,
-    ) -> tuple[str, int, bytes | None, str | None]:
-        """解析 ``gemini_image`` 响应中的 ``inlineData`` / ``inline_data`` 图片字节。"""
+    ) -> tuple[str, int, bytes | None, int | None, str | None]:
+        """解析 ``gemini_image`` 响应中的 ``inlineData`` / ``inline_data`` 图片字节，不伪造 ``seed``。"""
         candidates = payload.get("candidates")
         if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
-            return "unknown", http_status, None, "missing_candidates"
+            return "unknown", http_status, None, None, "missing_candidates"
 
         content = candidates[0].get("content")
         parts = content.get("parts") if isinstance(content, dict) else None
         if not isinstance(parts, list):
-            return "unknown", http_status, None, "missing_candidate_parts"
+            return "unknown", http_status, None, None, "missing_candidate_parts"
 
+        resolved_seed = _extract_response_seed(payload)
         for part in parts:
             if not isinstance(part, dict):
                 continue
@@ -977,10 +1047,11 @@ class DirectModelAdapter(BaseAdapter):
                         "unknown",
                         http_status,
                         None,
+                        None,
                         f"invalid_base64_image:{_redact_secret(str(exc), api_key)}",
                     )
                 if not image_bytes:
-                    return "unknown", http_status, None, "empty_image_bytes"
-                return "succeeded", http_status, image_bytes, None
+                    return "unknown", http_status, None, None, "empty_image_bytes"
+                return "succeeded", http_status, image_bytes, resolved_seed, None
 
-        return "unknown", http_status, None, "missing_inline_image_data"
+        return "unknown", http_status, None, None, "missing_inline_image_data"

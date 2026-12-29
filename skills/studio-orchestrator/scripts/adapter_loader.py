@@ -93,6 +93,7 @@ _AUTH_ID_RE = re.compile(r"^auth_(\d+)$")
 _CAMEL_UPPER_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _CAMEL_LOWER_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_INVALID_API_KEY_ENV_SENTINEL = "__INVALID_API_KEY_ENV__"
 _URL_FIELDS: frozenset[str] = frozenset({"base_url", "api_url", "endpoint", "endpoint_url"})
 _SECRET_EXACT_KEYS: frozenset[str] = frozenset(
     {
@@ -199,13 +200,20 @@ def _normalize_secret_key_name(key: str) -> str:
     return re.sub(r"[-_\s]+", "_", step).strip("_").lower()
 
 
-def _strip_url_credentials(raw_url: str) -> str:
-    """剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment，防止查询串凭证落盘。"""
-    parsed = urlsplit(raw_url.strip())
+def _strip_url_credentials(raw_url: str) -> str | None:
+    """校验并剥离 HTTP/HTTPS URL 中的 userinfo、query 与 fragment；非法或非 HTTP(S) URL 返回 ``None``。"""
+    stripped = raw_url.strip()
+    if not stripped:
+        return None
+    parsed = urlsplit(stripped)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-        return raw_url
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
     host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
-    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    netloc = f"{host}:{port}" if port is not None else host
     return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
 
 
@@ -220,7 +228,7 @@ def _is_secret_key(key: str) -> bool:
 
 
 def _sanitize_profile(value: Any) -> Any:
-    """递归移除引擎配置中的敏感凭证字段并剥离 URL 查询凭证，返回安全深拷贝。"""
+    """递归移除引擎配置中的敏感凭证字段并剥离/丢弃非法 URL，返回安全深拷贝。"""
     if isinstance(value, dict):
         sanitized: dict[Any, Any] = {}
         for k, v in value.items():
@@ -229,8 +237,15 @@ def _sanitize_profile(value: Any) -> Any:
                     continue
                 normalized = _normalize_secret_key_name(k)
                 if normalized == "api_key_env":
-                    if isinstance(v, str) and _ENV_VAR_NAME_RE.fullmatch(v):
+                    if v is None:
+                        continue
+                    if isinstance(v, str) and (
+                        v == _INVALID_API_KEY_ENV_SENTINEL or _ENV_VAR_NAME_RE.fullmatch(v)
+                    ):
                         sanitized[k] = v
+                    else:
+                        # 用非敏感哨兵占位，避免非法值泄漏且防止运行时静默回退至默认环境变量
+                        sanitized[k] = _INVALID_API_KEY_ENV_SENTINEL
                     continue
                 if normalized in _URL_FIELDS and isinstance(v, str):
                     sanitized[k] = _strip_url_credentials(v)
