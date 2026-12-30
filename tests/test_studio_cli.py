@@ -147,7 +147,7 @@ def test_t15_text_brief_non_image_domain_end_to_end(tmp_path: Path) -> None:
                         "status": "plan_draft",
                         "current_revision": 0,
                         "summary_plain": "行业趋势摘要",
-                        "deps": {
+                        "dependencies": {
                             "global_sections": [],
                             "subjects": [],
                             "references": [],
@@ -494,7 +494,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
                         "status": "pending",
                         "current_revision": 0,
                         "summary_plain": "镜头一",
-                        "deps": {"global_sections": ["style"], "subjects": [], "references": []},
+                        "dependencies": {"global_sections": ["style"], "subjects": [], "references": []},
                         "spec_pro": {"capability": "image_generation", "prompt": "watch macro"},
                         "depends_on": [],
                         "artifacts": [],
@@ -507,7 +507,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
                         "status": "pending",
                         "current_revision": 0,
                         "summary_plain": "镜头二",
-                        "deps": {"global_sections": ["style"], "subjects": [], "references": []},
+                        "dependencies": {"global_sections": ["style"], "subjects": [], "references": []},
                         "spec_pro": {"capability": "image_generation", "prompt": "watch side"},
                         "depends_on": [],
                         "artifacts": [],

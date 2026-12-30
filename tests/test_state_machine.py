@@ -91,7 +91,7 @@ def _make_unit(
     status: str = "plan_draft",
     stage_id: str = "keyframe_production",
     current_revision: int = 0,
-    deps: dict | None = None,
+    dependencies: dict | None = None,
     depends_on: list[dict] | None = None,
     artifacts: list[dict] | None = None,
     lineage: dict | None = None,
@@ -103,8 +103,8 @@ def _make_unit(
         "group_id": "scene_01",
         "status": status,
         "current_revision": current_revision,
-        "deps": deps
-        if deps is not None
+        "dependencies": dependencies
+        if dependencies is not None
         else {
             "global_sections": ["visual_style"],
             "subjects": ["hero_watch"],
@@ -424,7 +424,7 @@ def test_t17_accept_stale_exempts_current_hash(tmp_path: Path) -> None:
                 "shot_02_kf",
                 status="locked",
                 current_revision=1,
-                deps={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
+                dependencies={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
                 depends_on=[{"unit_id": "shot_01_kf", "artifact_id": "kf_main"}],
             ),
             _make_unit("shot_03_gen", status="generated", current_revision=1),
@@ -524,7 +524,7 @@ def test_accept_stale_rejects_missing_pre_stale_status_and_order_independence(
                 "shot_02_kf",
                 status="locked",
                 current_revision=1,
-                deps={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
+                dependencies={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
                 depends_on=[{"unit_id": "shot_01_kf", "artifact_id": "kf_main"}],
             ),
             _make_unit(
@@ -627,7 +627,7 @@ def test_t22_reopen_approved_stage_on_post_approval_rework(tmp_path: Path) -> No
                 "shot_03_kf",
                 status="needs_human",
                 current_revision=1,
-                deps={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
+                dependencies={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
                 depends_on=[{"unit_id": "shot_02_kf", "artifact_id": "kf_main"}],
             ),
         ],

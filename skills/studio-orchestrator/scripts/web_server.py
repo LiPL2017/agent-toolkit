@@ -366,12 +366,7 @@ def _build_sanitized_state(
             }
         )
 
-        # 优先读取规范字段 dependencies，保留依赖引用 ID 列表供画廊侧边栏关联参考图
-        raw_deps = (
-            unit.get("dependencies")
-            if unit.get("dependencies") is not None
-            else (unit.get("deps") or {})
-        )
+        raw_deps = unit.get("dependencies")
         deps_out = _strip_secrets(raw_deps) if isinstance(raw_deps, dict) else {}
 
         units_out.append(

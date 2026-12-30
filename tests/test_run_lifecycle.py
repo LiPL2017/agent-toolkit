@@ -115,7 +115,7 @@ def _make_unit(
         "status": status,
         "current_revision": current_revision,
         "summary_plain": f"{unit_id} 白话描述",
-        "deps": {
+        "dependencies": {
             "global_sections": ["visual_style"],
             "subjects": ["hero_watch"],
             "references": ["ref_watch"],
