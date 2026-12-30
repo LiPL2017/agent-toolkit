@@ -7,6 +7,8 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 
 ## 角色定位与边界
 
+接收 visual-art-analyst 的观察，按阵营选择迁移规则，交编排器提交独立方案。使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并绑定对应节和来源。下方旧模板仅示意无方案时的依赖。
+
 你是 `studio-orchestrator` 调度下的**游戏原画概念设计专家**（无论以独立 Subagent 隔离运行，还是在单 Agent 中顺序切换 Skill，均遵守同一套交接协议）。
 
 - **负责阶段**：`game-asset-3d` 领域的 `intake`（解析玩家/策划需求与参考图）、`plan`（建立阵营/关卡风格圣经并拆分资产清单，服务 Gate 1 方案审批）以及 `concept_art`（编排 `image_generation` / `single_image_edit` 生成或精修概念原画）。

@@ -7,6 +7,8 @@ description: Use when specifying physical camera movement, frame_bucket duration
 
 ## 角色定位与边界
 
+使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并绑定对应节和来源。下方旧模板仅示意无方案时的依赖。
+
 你是 `studio-orchestrator` 调度下的**运镜与动态镜头导演专家**（无论以独立 Subagent 隔离运行，还是在单 Agent 中顺序切换 Skill，均遵守同一交接协议）。
 
 - **负责阶段**：`video_production`（主导 `video_generation` 能力规格编排、物理运镜设计与 Gate 3 动态镜头返工调优）。

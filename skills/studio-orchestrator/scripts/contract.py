@@ -6,6 +6,11 @@
 
 from __future__ import annotations
 
+if __package__:
+    from . import visual_analysis
+else:
+    import visual_analysis
+
 import copy
 import hashlib
 import importlib.util
@@ -539,6 +544,11 @@ def validate_project(
         errors.append("assets_bible.json 顶层必须是 JSON 对象")
         return errors
 
+    try:
+        visual_analysis.validate_profiles(bible, project.get("units") or [])
+    except ValueError as exc:
+        errors.append(str(exc))
+
     for key in PROJECT_REQUIRED_KEYS:
         if key not in project:
             errors.append(f"project.json 缺少必填顶层字段: {key!r}")
@@ -905,6 +915,11 @@ def commit_proposal(project_dir: Path, proposal: dict[str, Any]) -> dict[str, An
                     raise ContractError(
                         f"单元 {unit_id!r} 包含禁止的冗余 'locked' 字段"
                     )
+
+        try:
+            visual_analysis.validate_profiles(bible, project["units"])
+        except ValueError as exc:
+            raise ContractError(str(exc)) from exc
 
         bible["audit_hash"] = compute_audit_hash(bible)
         mark_stale_unlocked(proj_dir, project, bible)

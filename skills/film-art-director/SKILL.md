@@ -15,7 +15,7 @@ description: Use when decoding user reference images into visual style bibles, e
 
 ## Reference-First 视觉解码协议
 
-对 `refs/` 中的**每一张**用户上传素材，必须先真实查看/分析再落盘，严禁凭产品名臆测外形。逐张提取以下 6 维信息：
+对 `refs/` 中的**每一张**用户上传素材，必须先真实查看/分析再落盘，严禁凭产品名臆测外形。先接收 visual-art-analyst 逐图报告，负责选择风格迁移规则并提交方案。以下 6 项用于兼容旧字段及主产品锁定：
 
 1. **几何与比例（Geometry & Proportions）**：主体外形轮廓、长宽厚比例、倒角弧度、表冠/按键/接口/开孔的精确方位与数量。
 2. **表面材质与微纹理（Surface Materials & Micro-Textures）**：如五级喷砂拉丝钛金属、深色蓝宝石玻璃、阳极氧化铝、磨砂陶瓷、织物/氟橡胶表带纹路及真实物理反光特性。
@@ -25,7 +25,7 @@ description: Use when decoding user reference images into visual style bibles, e
 6. **刚性保留约束（`preserve_constraints`）与资产角色分类（`role`）**：
    - `hero_subject`：主产品实拍图，需提取 `decoded_visuals` 并锁定不可漂移的刚性结构。
    - `brand_overlay`：品牌 Logo / 水印透明底图，必须在 `user_note` 与约束中明确标明**仅供后期叠加使用，严禁交由生图模型绘制**。
-   - `style_reference` / `environment_reference`：仅抽取色调、材质氛围与布光关系，不把图中他牌产品结构带入 `subjects`。
+   - `style_reference` / `environment_reference`：按 visual-art-analyst 的完整观察表分析并选择可迁移的规则，不把图中他牌产品结构带入 `subjects`。
 
 ## 双语契约规范
 

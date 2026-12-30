@@ -11,6 +11,11 @@
 
 from __future__ import annotations
 
+if __package__:
+    from . import visual_analysis
+else:
+    import visual_analysis
+
 import copy
 import importlib
 import json
@@ -589,6 +594,11 @@ def compile_run(
             raise RunLifecycleError(
                 f"阶段 {target_stage_id!r} 下没有可编译的执行单元"
             )
+
+        try:
+            visual_analysis.validate_profiles(bible, eligible_units)
+        except ValueError as exc:
+            raise RunLifecycleError(str(exc)) from exc
 
         eligible_ids = {u["id"] for u in eligible_units}
         runs_root = proj_dir / "work" / "runs"

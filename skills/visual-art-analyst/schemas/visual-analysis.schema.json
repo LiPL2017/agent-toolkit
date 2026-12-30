@@ -1,0 +1,198 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "mood": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "composition": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "focus": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "shape": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "lighting": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "depth": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "scale": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "material": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "detail": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "world": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "architecture": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "creature": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "atmosphere": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "camera": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "motion": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "vfx": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "post": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "character": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "product": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "ui": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "style",
+          "mood",
+          "composition",
+          "focus",
+          "shape",
+          "color",
+          "value",
+          "lighting",
+          "depth",
+          "scale",
+          "material",
+          "detail"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rules": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "style",
+          "mood",
+          "composition",
+          "focus",
+          "shape",
+          "color",
+          "value",
+          "lighting",
+          "depth",
+          "scale",
+          "material",
+          "detail",
+          "world",
+          "architecture",
+          "creature",
+          "atmosphere",
+          "camera",
+          "motion",
+          "vfx",
+          "post",
+          "character",
+          "product",
+          "ui"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "reason": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "instruction": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "mode": {
+            "enum": [
+              "preserve",
+              "prefer",
+              "replace",
+              "exclude"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "reason",
+          "instruction",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "sources",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

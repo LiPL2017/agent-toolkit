@@ -64,7 +64,7 @@
       "id": "intake",
       "title_plain": "需求与参考设定收集",
       "kind": "intake",
-      "skills": ["game-concept-artist"],
+      "skills": ["visual-art-analyst", "game-concept-artist"],
       "ui_widget": "intake_upload",
       "gate": null
     },
@@ -72,7 +72,7 @@
       "id": "plan",
       "title_plain": "资产清单与规格规划",
       "kind": "plan",
-      "skills": ["game-concept-artist", "game-turnaround-artist"],
+      "skills": ["visual-art-analyst", "game-concept-artist", "game-turnaround-artist"],
       "ui_widget": "plan_cards",
       "gate": {
         "id": "gate_1_plan",

@@ -1,0 +1,47 @@
+{
+  "version": "1",
+  "sources": {
+    "palace": {
+      "style": "东方半写实",
+      "mood": "神圣",
+      "composition": "左右对称",
+      "focus": "殿顶最亮",
+      "shape": "上扬飞檐",
+      "color": "冷蓝配金色",
+      "value": "大暗小亮",
+      "lighting": "暖逆光",
+      "depth": "远山褪色",
+      "scale": "楼层重复显高",
+      "material": "鎏金窄高光",
+      "detail": "殿密天疏"
+    },
+    "mountain": {
+      "style": "水墨",
+      "mood": "空寂",
+      "composition": "左缘框景",
+      "focus": "远处人物",
+      "shape": "山脊斜线",
+      "color": "黑白",
+      "value": "左重右轻",
+      "lighting": "柔光",
+      "depth": "山峦叠压",
+      "scale": "人小山大",
+      "material": "石壁粗糙",
+      "detail": "山密水疏"
+    }
+  },
+  "rules": {
+    "color": {
+      "source": "palace",
+      "mode": "preserve",
+      "reason": "金蓝分离突出受光面，舍弃山图的灰阶",
+      "instruction": "深蓝阴影配暖金屋檐"
+    },
+    "composition": {
+      "source": "mountain",
+      "mode": "prefer",
+      "reason": "左缘遮挡增强临场感，舍弃宫殿居中对称",
+      "instruction": "左侧近景框住远山"
+    }
+  }
+}

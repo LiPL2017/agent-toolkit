@@ -89,7 +89,7 @@ Get-ChildItem "$repo\skills" -Directory | ForEach-Object {
 - Codex / Gemini CLI / 通用跨客户端：`~/.agents/skills`（Windows: `$env:USERPROFILE\.agents\skills`）
 - Antigravity 全局：`~/.gemini/config/skills`（Windows: `$env:USERPROFILE\.gemini\config\skills`）
 
-> 若用户只选了指定领域，仅链接 `studio-orchestrator` + 对应领域岗位目录（或仅 `colab-media-pipeline`）。
+> 若用户只选了指定领域，链接 `studio-orchestrator` + `visual-art-analyst` + 对应领域岗位目录（或仅 `colab-media-pipeline`）。
 
 ### 2.4 安装后自检
 

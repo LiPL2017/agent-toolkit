@@ -6,6 +6,11 @@
 
 from __future__ import annotations
 
+if __package__:
+    from . import visual_analysis
+else:
+    import visual_analysis
+
 import copy
 from pathlib import Path
 from typing import Any
@@ -173,6 +178,15 @@ def apply_critic_result(
                 f"单元 {unit_id!r} 仅可在 generated 状态应用 Critic 结果，"
                 f"当前状态为 {unit.get('status')!r}"
             )
+
+        if critic_enabled and visual_analysis.selected(unit):
+            bible = read_json(proj_dir / "assets_bible.json")
+            try:
+                visual_analysis.validate_profiles(bible, [unit])
+                key = visual_analysis.selected(unit)[0]
+                visual_analysis.validate_review(bible["global_sections"][key], critic_report)
+            except ValueError as exc:
+                raise StateTransitionError(str(exc)) from exc
 
         lineage = unit.setdefault("lineage", {})
         lineage["critic_report"] = copy.deepcopy(critic_report)

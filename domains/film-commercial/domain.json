@@ -82,7 +82,7 @@
       "id": "intake",
       "title_plain": "需求与参考素材收集",
       "kind": "intake",
-      "skills": ["film-commercial-director", "film-art-director"],
+      "skills": ["visual-art-analyst", "film-commercial-director", "film-art-director"],
       "ui_widget": "intake_upload",
       "gate": null
     },
@@ -90,7 +90,7 @@
       "id": "plan",
       "title_plain": "创意方案与分镜规划",
       "kind": "plan",
-      "skills": ["film-commercial-director", "film-art-director"],
+      "skills": ["visual-art-analyst", "film-commercial-director", "film-art-director"],
       "ui_widget": "plan_cards",
       "gate": {
         "id": "gate_1_plan",

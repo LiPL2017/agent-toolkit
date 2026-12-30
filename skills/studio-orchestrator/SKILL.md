@@ -54,6 +54,10 @@ Before entering **any** Gate review or running `compile` / `run` (including auto
 
 The CLI also enforces this brake directly and rejects `compile` / `run` while `work/intake.json` is non-empty.
 
+### 参考图定风格
+
+风格参考从对话或面板进入时，先调用 visual-art-analyst 查看原图，再交领域美术岗位决定取舍。编排器提交方案后，向制作岗位传递对应方案和原图。仅绑定实际使用的单元。没有视觉输入时跳过。原有素材登记和审批保持不变。
+
 ## 3. Multi-Role Specialist Execution & Scoped Change Proposals
 
 Keep the orchestrator context clean when executing domain specialist Skills (e.g., art direction, planning, cinematography):
@@ -150,6 +154,8 @@ Follow the strict immutable batch lifecycle for every production or rework pass:
 ## 5. Auto-Critic Loop
 
 For stages with `critic.enabled: true`:
+
+对绑定 visual_profile_ 节的单元，调用 visual-art-analyst 的视觉复核流程，传入原图、选定规则和产物，将 visual_checks 合并进下述报告。无看图能力时按人工审核路径处理。
 
 1. Evaluate each synced `generated` unit against universal rules (artifact-free, integrity) and domain-specific rules declared in `domain.json` (e.g., `commercial_product_fidelity`, `commercial_no_rendered_small_text`, `commercial_overlay_safe_space`).
 2. Write a structured Critic report JSON (`passed`, `retryable`, `score`, `summary_plain`, `issues`) and submit it:

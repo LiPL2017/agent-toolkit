@@ -82,7 +82,7 @@
       "id": "intake",
       "title_plain": "剧本梗概与参考素材收集",
       "kind": "intake",
-      "skills": ["film-narrative-director", "film-art-director"],
+      "skills": ["visual-art-analyst", "film-narrative-director", "film-art-director"],
       "ui_widget": "intake_upload",
       "gate": null
     },
@@ -90,7 +90,7 @@
       "id": "plan",
       "title_plain": "剧本与分镜规划",
       "kind": "plan",
-      "skills": ["film-narrative-director", "film-art-director"],
+      "skills": ["visual-art-analyst", "film-narrative-director", "film-art-director"],
       "ui_widget": "plan_cards",
       "gate": {
         "id": "gate_1_plan",
