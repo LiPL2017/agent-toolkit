@@ -103,7 +103,7 @@
       "id": "keyframe_production",
       "title_plain": "画面定稿（母版首帧生成）",
       "kind": "unit_production",
-      "skills": ["film-cinematographer"],
+      "skills": ["film-cinematographer", "visual-art-analyst"],
       "supported_capabilities": ["image_generation", "single_image_edit"],
       "critic": {
         "enabled": true,

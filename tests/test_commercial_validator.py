@@ -114,9 +114,20 @@ def test_commercial_domain_json_declares_m2_skills_and_direct_model_default() ->
     assert compose_profile["options"] == {"target_lufs": -14.0}
 
     stages = {stage["id"]: stage for stage in domain["stages"]}
-    assert stages["intake"]["skills"] == ["film-commercial-director", "film-art-director"]
-    assert stages["plan"]["skills"] == ["film-commercial-director", "film-art-director"]
-    assert stages["keyframe_production"]["skills"] == ["film-cinematographer"]
+    assert stages["intake"]["skills"] == [
+        "visual-art-analyst",
+        "film-commercial-director",
+        "film-art-director",
+    ]
+    assert stages["plan"]["skills"] == [
+        "visual-art-analyst",
+        "film-commercial-director",
+        "film-art-director",
+    ]
+    assert stages["keyframe_production"]["skills"] == [
+        "film-cinematographer",
+        "visual-art-analyst",
+    ]
     assert stages["video_production"].get("status_hint") != "planned"
     assert stages["video_production"]["skills"] == ["film-motion-director"]
     assert stages["post_delivery"].get("status_hint") != "planned"

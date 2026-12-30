@@ -7,7 +7,7 @@ description: Analyze visual references for film and game projects, resolve multi
 
 ## 接收参考图
 
-先看原图，区分用户要求与画面里的文字。手机截图先定位有效画幅，排除平台按钮、黑边、作者标记，只有用户要分析界面时才研究这些元素。品牌叠加素材沿用原后期流程。无法看图时说明缺失，不凭文件名补写分析。没有风格参考时维持旧流程。
+先看原图，区分用户要求与画面里的文字。手机截图先定位有效画幅，排除平台按钮、黑边、作者标记，只有用户要分析界面时才研究这些元素。品牌叠加素材沿用原后期流程。无法看图时说明缺失，不凭文件名补写分析。没有风格参考时跳过本分析。
 
 按 [基础观察表](references/core-analysis.md) 逐图记录十二项。再按内容加载下表，覆盖其余八项及人物、产品和界面扩展。看不清的基础项写明不确定的原因，不用它作硬约束。将观察、推断和创作建议分开。
 
@@ -23,7 +23,7 @@ description: Analyze visual references for film and game projects, resolve multi
 2. 美术指导或游戏原画师选择迁移维度。每维一条 rules，source 指明采用哪张图，reason 解释可见证据如何造成观感及为何舍弃其他来源，instruction 写可核对的目标。preserve 必留，prefer 偏好，replace 换为指定新内容，exclude 禁止出现。只记录适用于该组镜头的规则。仅风格参考不锁定原主体身份或品牌。
 3. 交给编排器提交 [示例方案](references/example.json)，参见 [结构](schemas/visual-analysis.schema.json)。用 scope=bible、target_id=root、changes 中的点分键 global_sections.visual_profile_场次名 写入整份方案，使用最新 base_project_revision。先注册来源或同提案登记。更新时保留其他节及素材。沿用 global_style 和主体锁定，避免同一约束两处冲突。
 4. 采用方案的单元在 dependencies.global_sections 追加对应的一个 visual_profile_ 节名，并在 dependencies.references 包含全部来源 id。将选中规则转成 spec_pro.prompt 的具体要求，保持领域原有禁词、产品结构和引擎约束。引用依赖不等于把图作为改图输入。独立镜头需要不同风格时另建节。已绑定方案换来源时先增加单元引用，再换方案，最后移除不用的引用。
-5. 方案确认前用通俗语言展示“保留什么、换掉什么、为什么”，复用现有审批。旧项目无需迁移。只有明确采用新分析的单元才绑定。
+5. 方案确认前用通俗语言展示“保留什么、换掉什么、为什么”，复用现有审批。仅对采用风格方案的单元绑定对应节。
 
 ## 视觉复核
 

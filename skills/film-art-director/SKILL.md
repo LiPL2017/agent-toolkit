@@ -15,7 +15,7 @@ description: Use when decoding user reference images into visual style bibles, e
 
 ## Reference-First 视觉解码协议
 
-对 `refs/` 中的**每一张**用户上传素材，必须先真实查看/分析再落盘，严禁凭产品名臆测外形。先接收 visual-art-analyst 逐图报告，负责选择风格迁移规则并提交方案。以下 6 项用于兼容旧字段及主产品锁定：
+对 `refs/` 中的**每一张**用户上传素材，必须先真实查看/分析再落盘，严禁凭产品名臆测外形。先接收 visual-art-analyst 逐图报告，负责选择风格迁移规则并提交方案；主产品实拍图（`hero_subject`）与后期叠加素材同时按以下 6 项锁定刚性结构与资产角色：
 
 1. **几何与比例（Geometry & Proportions）**：主体外形轮廓、长宽厚比例、倒角弧度、表冠/按键/接口/开孔的精确方位与数量。
 2. **表面材质与微纹理（Surface Materials & Micro-Textures）**：如五级喷砂拉丝钛金属、深色蓝宝石玻璃、阳极氧化铝、磨砂陶瓷、织物/氟橡胶表带纹路及真实物理反光特性。

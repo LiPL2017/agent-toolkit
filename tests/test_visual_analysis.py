@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/studio-orchestrator/scripts"))
+import adapter_loader
 import contract
 import state_machine
 import visual_analysis as visual
@@ -20,6 +21,10 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def write(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 class VisualTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -27,8 +32,13 @@ class VisualTests(unittest.TestCase):
         self.path = Path(temp.name)
         self.profile = read(SKILL / "references/example.json")
         self.refs = [{"id": k, "path": f"refs/{k}.png"} for k in self.profile["sources"]]
-        self.unit = dict(id="shot", status="generated", stage_id="keyframe_production",
-                         dependencies=dict(global_sections=[KEY], references=["palace", "mountain"]))
+        self.unit = dict(
+            id="shot",
+            status="generated",
+            stage_id="keyframe_production",
+            dependencies=dict(global_sections=[KEY], references=["palace", "mountain"]),
+            spec_pro=dict(capability="image_generation", prompt="sky palace"),
+        )
         contract.init_project(self.path, "测试", "film-commercial")
 
     def commit(self, scope, changes):
@@ -43,13 +53,19 @@ class VisualTests(unittest.TestCase):
         self.unit["lineage"] = {"dependency_hash_used": digest}
         self.commit("project", {"units": [self.unit]})
 
-    def test_domains_and_legacy(self):
-        for name in ("film-commercial", "film-narrative", "game-asset-3d"):
+    def test_domains_stage_bindings(self):
+        expected_stages = {
+            "film-commercial": ("intake", "plan", "keyframe_production"),
+            "film-narrative": ("intake", "plan", "keyframe_production"),
+            "game-asset-3d": ("intake", "plan", "concept_art", "turnaround_sheet"),
+        }
+        for name, stage_ids in expected_stages.items():
             path = self.path / name
             contract.init_project(path, "测试", name)
             self.assertEqual(contract.validate_project(path), [])
-            for stage in contract.load_domain(name)["stages"][:2]:
-                self.assertIn("visual-art-analyst", stage["skills"])
+            stages = {s["id"]: s for s in contract.load_domain(name)["stages"]}
+            for sid in stage_ids:
+                self.assertIn("visual-art-analyst", stages[sid]["skills"])
 
     def test_schema(self):
         schema = read(SKILL / "schemas/visual-analysis.schema.json")
@@ -68,6 +84,56 @@ class VisualTests(unittest.TestCase):
         with self.assertRaises(contract.ContractError):
             self.bind()
 
+    def test_validate_project_handles_malformed_units_and_profile(self):
+        proj = read(self.path / "project.json")
+        proj["units"] = 123
+        write(self.path / "project.json", proj)
+        errors = contract.validate_project(self.path)
+        self.assertTrue(any("units" in err for err in errors))
+
+        proj["units"] = []
+        write(self.path / "project.json", proj)
+        bible = read(self.path / "assets_bible.json")
+        bible["global_sections"][KEY] = {"version": "2"}
+        write(self.path / "assets_bible.json", bible)
+        errors = contract.validate_project(self.path)
+        self.assertTrue(any(KEY in err for err in errors))
+
+    def test_malformed_global_sections_duplicate_and_no_legacy_deps(self):
+        self.assertEqual(visual.selected({"deps": {"global_sections": [KEY]}}), [])
+
+        self.unit["dependencies"]["global_sections"] = KEY
+        with self.assertRaises(contract.ContractError):
+            self.bind()
+
+        self.unit["dependencies"]["global_sections"] = [KEY, KEY]
+        self.bind()
+        self.assertEqual(visual.selected(self.unit), [KEY])
+
+        self.commit("bible", {"global_sections.visual_profile_other": self.profile})
+        self.unit["dependencies"]["global_sections"] = [KEY, "visual_profile_other"]
+        with self.assertRaises(contract.ContractError):
+            self.commit("project", {"units": [self.unit]})
+
+    def test_compile_run_validation_and_scoping(self):
+        self.unit["status"] = "pending"
+        self.bind()
+
+        # 无关场次损坏的视觉方案不应阻塞已正确绑定单元的编译
+        bible = read(self.path / "assets_bible.json")
+        bible["global_sections"]["visual_profile_unrelated"] = {"version": "bad"}
+        write(self.path / "assets_bible.json", bible)
+        compiled = adapter_loader.compile_run(self.path, stage_id="keyframe_production")
+        self.assertEqual(compiled["status"], "prepared")
+        adapter_loader.cancel_run(self.path, compiled["run_id"])
+
+        # 当前单元自身缺少参考图绑定时应拦截编译
+        proj = read(self.path / "project.json")
+        proj["units"][0]["dependencies"]["references"] = ["palace"]
+        write(self.path / "project.json", proj)
+        with self.assertRaises(adapter_loader.RunLifecycleError):
+            adapter_loader.compile_run(self.path, stage_id="keyframe_production")
+
     def test_review(self):
         self.bind()
         report = {"passed": True}
@@ -81,6 +147,10 @@ class VisualTests(unittest.TestCase):
         with self.assertRaises(state_machine.StateTransitionError):
             apply()
         report["visual_checks"]["color"]["matched"] = True
+        # 无关场次损坏的视觉方案不应阻塞健康单元的 Critic 提交
+        bible = read(self.path / "assets_bible.json")
+        bible["global_sections"]["visual_profile_unrelated"] = {"version": "bad"}
+        write(self.path / "assets_bible.json", bible)
         self.assertEqual(apply()["status"], "critic_passed")
 
     def test_hash_scope(self):

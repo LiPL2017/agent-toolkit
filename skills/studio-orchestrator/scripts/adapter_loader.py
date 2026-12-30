@@ -596,7 +596,7 @@ def compile_run(
             )
 
         try:
-            visual_analysis.validate_profiles(bible, eligible_units)
+            visual_analysis.validate_profiles(bible, eligible_units, only_bound=True)
         except ValueError as exc:
             raise RunLifecycleError(str(exc)) from exc
 

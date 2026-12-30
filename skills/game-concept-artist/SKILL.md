@@ -7,7 +7,7 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 
 ## 角色定位与边界
 
-接收 visual-art-analyst 的观察，按阵营选择迁移规则，交编排器提交独立方案。使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并绑定对应节和来源。下方旧模板仅示意无方案时的依赖。
+接收 visual-art-analyst 的观察，按阵营选择迁移规则，交编排器提交独立方案。使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并在 `dependencies` 中绑定对应 `visual_profile_*` 节及全部来源。
 
 你是 `studio-orchestrator` 调度下的**游戏原画概念设计专家**（无论以独立 Subagent 隔离运行，还是在单 Agent 中顺序切换 Skill，均遵守同一套交接协议）。
 

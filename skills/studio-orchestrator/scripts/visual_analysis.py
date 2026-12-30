@@ -41,40 +41,55 @@ def _validate_profile(profile, assets):
 
 def sections(unit):
     deps = unit.get("dependencies")
-    if deps is None:
-        deps = unit.get("deps")
     return deps if isinstance(deps, dict) else {}
 
 
 def selected(unit):
-    return [k for k in sections(unit).get("global_sections") or []
-            if isinstance(k, str) and k.startswith(PREFIX)]
+    raw = sections(unit).get("global_sections")
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(
+        k for k in raw if isinstance(k, str) and k.startswith(PREFIX)
+    ))
 
 
-def validate_profiles(bible, units):
-    """兼容未启用的旧项目。一个单元只绑定一份已解决来源冲突的方案。"""
+def validate_profiles(bible, units, *, only_bound=False):
+    """校验视觉方案及单元绑定；一个单元最多绑定一份已解决来源冲突的方案。"""
+    _check(isinstance(units, list), "units 须为列表")
     data = bible.get("global_sections") or {}
     _check(isinstance(data, dict), "global_sections 须为对象")
     profiles = {k: v for k, v in data.items()
-                if k.startswith(PREFIX)}
+                if isinstance(k, str) and k.startswith(PREFIX)}
     registered = bible.get("reference_assets") or []
     _check(isinstance(registered, list), "reference_assets 须为列表")
     assets = {a["id"] for a in registered
               if isinstance(a, dict) and _text(a.get("id"))}
-    for name, profile in profiles.items():
-        try:
-            _validate_profile(profile, assets)
-        except ValueError as exc:
-            raise ValueError(f"{name}: {exc}") from exc
+
+    bound_keys = set()
+    unit_bindings = []
     for unit in units:
         if not isinstance(unit, dict):
             continue
+        raw_sections = sections(unit).get("global_sections")
+        _check(raw_sections is None or isinstance(raw_sections, list),
+               f"{unit.get('id')} 的 dependencies.global_sections 须为列表")
         keys = selected(unit)
         if keys:
             _check(len(keys) == 1 and keys[0] in profiles, "须绑定唯一且存在的视觉方案")
-            refs = sections(unit).get("references") or []
-            _check(isinstance(refs, list) and all(r in refs for r in profiles[keys[0]]["sources"]),
-                   f"{unit.get('id')} 未绑定全部风格参考图")
+            bound_keys.add(keys[0])
+            unit_bindings.append((unit, keys[0]))
+
+    targets = bound_keys if only_bound else profiles.keys()
+    for name in targets:
+        try:
+            _validate_profile(profiles[name], assets)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from exc
+
+    for unit, key in unit_bindings:
+        refs = sections(unit).get("references") or []
+        _check(isinstance(refs, list) and all(r in refs for r in profiles[key]["sources"]),
+               f"{unit.get('id')} 未绑定全部风格参考图")
 
 
 def validate_review(profile, report):

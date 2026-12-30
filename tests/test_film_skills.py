@@ -29,7 +29,7 @@ SPECIALIST_SKILLS: tuple[str, ...] = (
 
 
 def test_film_skills_exist_with_valid_frontmatter_and_match_domain_active_stages() -> None:
-    """全部 6 个专家 SKILL.md 必须存在、frontmatter 合规，并与 domain.json 活跃阶段声明完全对齐。"""
+    """全部 7 个专家 SKILL.md 必须存在、frontmatter 合规，并与 domain.json 活跃阶段声明完全对齐。"""
     import contract
 
     domain = contract.load_domain("film-commercial", studio_root=REPO_ROOT)
@@ -38,6 +38,7 @@ def test_film_skills_exist_with_valid_frontmatter_and_match_domain_active_stages
         declared_active_skills.update(stage.get("skills") or [])
 
     all_expected_skills = set(SPECIALIST_SKILLS) | {
+        "visual-art-analyst",
         "film-motion-director",
         "film-sound-designer",
         "film-post-editor",

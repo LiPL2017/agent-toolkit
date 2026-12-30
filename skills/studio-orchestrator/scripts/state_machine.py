@@ -182,7 +182,7 @@ def apply_critic_result(
         if critic_enabled and visual_analysis.selected(unit):
             bible = read_json(proj_dir / "assets_bible.json")
             try:
-                visual_analysis.validate_profiles(bible, [unit])
+                visual_analysis.validate_profiles(bible, [unit], only_bound=True)
                 key = visual_analysis.selected(unit)[0]
                 visual_analysis.validate_review(bible["global_sections"][key], critic_report)
             except ValueError as exc:

@@ -85,7 +85,7 @@
       "id": "concept_art",
       "title_plain": "概念原画定稿",
       "kind": "unit_production",
-      "skills": ["game-concept-artist"],
+      "skills": ["game-concept-artist", "visual-art-analyst"],
       "supported_capabilities": ["image_generation", "single_image_edit"],
       "critic": {
         "enabled": true,
@@ -108,7 +108,7 @@
       "id": "turnaround_sheet",
       "title_plain": "正交三视图规范",
       "kind": "unit_production",
-      "skills": ["game-turnaround-artist"],
+      "skills": ["game-turnaround-artist", "visual-art-analyst"],
       "supported_capabilities": ["single_image_edit", "image_generation"],
       "critic": {
         "enabled": true,

@@ -137,12 +137,23 @@ def test_narrative_domain_loads_with_five_active_stages_and_profiles() -> None:
     for stage in stages.values():
         assert stage.get("status_hint") != "planned"
 
-    assert stages["intake"]["skills"] == ["film-narrative-director", "film-art-director"]
+    assert stages["intake"]["skills"] == [
+        "visual-art-analyst",
+        "film-narrative-director",
+        "film-art-director",
+    ]
     assert stages["intake"]["gate"] is None
-    assert stages["plan"]["skills"] == ["film-narrative-director", "film-art-director"]
+    assert stages["plan"]["skills"] == [
+        "visual-art-analyst",
+        "film-narrative-director",
+        "film-art-director",
+    ]
     assert stages["plan"]["gate"]["id"] == "gate_1_plan"
     assert stages["plan"]["gate"]["gate_kind"] == "plan_approval"
-    assert stages["keyframe_production"]["skills"] == ["film-cinematographer"]
+    assert stages["keyframe_production"]["skills"] == [
+        "film-cinematographer",
+        "visual-art-analyst",
+    ]
     assert stages["keyframe_production"]["critic"]["enabled"] is True
     assert stages["keyframe_production"]["critic"]["max_auto_retries"] == 2
     assert stages["keyframe_production"]["critic"]["rules"] == [
@@ -156,7 +167,7 @@ def test_narrative_domain_loads_with_five_active_stages_and_profiles() -> None:
 
 
 def test_all_bound_skills_exist_and_narrative_director_contract_is_complete() -> None:
-    """领域包绑定的全部 6 个 Skill 均存在且 frontmatter 合法；导演 Skill 覆盖三大连贯性规范与合法提案。"""
+    """领域包绑定的全部 7 个 Skill 均存在且 frontmatter 合法；导演 Skill 覆盖三大连贯性规范与合法提案。"""
     import contract
 
     domain = contract.load_domain("film-narrative", studio_root=REPO_ROOT)
@@ -164,6 +175,7 @@ def test_all_bound_skills_exist_and_narrative_director_contract_is_complete() ->
     for stage in domain["stages"]:
         bound_skills.update(stage.get("skills", []))
     assert bound_skills == {
+        "visual-art-analyst",
         "film-narrative-director",
         "film-art-director",
         "film-cinematographer",

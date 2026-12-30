@@ -544,11 +544,6 @@ def validate_project(
         errors.append("assets_bible.json 顶层必须是 JSON 对象")
         return errors
 
-    try:
-        visual_analysis.validate_profiles(bible, project.get("units") or [])
-    except ValueError as exc:
-        errors.append(str(exc))
-
     for key in PROJECT_REQUIRED_KEYS:
         if key not in project:
             errors.append(f"project.json 缺少必填顶层字段: {key!r}")
@@ -604,6 +599,11 @@ def validate_project(
     if not isinstance(units, list):
         errors.append("project.json 的 units 必须是列表")
     else:
+        if isinstance(ref_assets, list):
+            try:
+                visual_analysis.validate_profiles(bible, units)
+            except ValueError as exc:
+                errors.append(str(exc))
         for idx, unit in enumerate(units):
             if not isinstance(unit, dict):
                 errors.append(f"units[{idx}] 必须是对象")

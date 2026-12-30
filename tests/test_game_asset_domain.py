@@ -182,13 +182,17 @@ def test_game_asset_domain_loads_with_six_active_stages_and_profiles() -> None:
 
     stages = {stage["id"]: stage for stage in domain["stages"]}
     assert stages["intake"]["kind"] == "intake"
-    assert stages["intake"]["skills"] == ["game-concept-artist"]
+    assert stages["intake"]["skills"] == ["visual-art-analyst", "game-concept-artist"]
     assert stages["intake"]["ui_widget"] == "intake_upload"
     assert stages["intake"]["gate"] is None
     assert stages["intake"]["title_plain"] == "需求与参考设定收集"
 
     assert stages["plan"]["kind"] == "plan"
-    assert stages["plan"]["skills"] == ["game-concept-artist", "game-turnaround-artist"]
+    assert stages["plan"]["skills"] == [
+        "visual-art-analyst",
+        "game-concept-artist",
+        "game-turnaround-artist",
+    ]
     assert stages["plan"]["ui_widget"] == "plan_cards"
     assert stages["plan"]["title_plain"] == "资产清单与规格规划"
     assert stages["plan"]["gate"] == {
@@ -199,7 +203,7 @@ def test_game_asset_domain_loads_with_six_active_stages_and_profiles() -> None:
     }
 
     assert stages["concept_art"]["kind"] == "unit_production"
-    assert stages["concept_art"]["skills"] == ["game-concept-artist"]
+    assert stages["concept_art"]["skills"] == ["game-concept-artist", "visual-art-analyst"]
     assert stages["concept_art"]["supported_capabilities"] == [
         "image_generation",
         "single_image_edit",
@@ -223,7 +227,10 @@ def test_game_asset_domain_loads_with_six_active_stages_and_profiles() -> None:
     }
 
     assert stages["turnaround_sheet"]["kind"] == "unit_production"
-    assert stages["turnaround_sheet"]["skills"] == ["game-turnaround-artist"]
+    assert stages["turnaround_sheet"]["skills"] == [
+        "game-turnaround-artist",
+        "visual-art-analyst",
+    ]
     assert stages["turnaround_sheet"]["supported_capabilities"] == [
         "single_image_edit",
         "image_generation",
@@ -281,7 +288,7 @@ def test_game_asset_domain_loads_with_six_active_stages_and_profiles() -> None:
 
 
 def test_all_bound_skills_exist_with_valid_frontmatter() -> None:
-    """领域包绑定的 3 个 Skill 均必须存在且 YAML frontmatter 合规。"""
+    """领域包绑定的 4 个 Skill 均必须存在且 YAML frontmatter 合规。"""
     import contract
 
     domain = contract.load_domain("game-asset-3d", studio_root=REPO_ROOT)
@@ -289,6 +296,7 @@ def test_all_bound_skills_exist_with_valid_frontmatter() -> None:
     for stage in domain["stages"]:
         bound_skills.update(stage.get("skills", []))
     assert bound_skills == {
+        "visual-art-analyst",
         "game-concept-artist",
         "game-turnaround-artist",
         "game-3d-tech-artist",
