@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from string import Template
 
-from analyze_image import analyze
+from analyze_image import CropError, add_crop_argument, analyze
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,9 +41,9 @@ def validate(data):
         check(isinstance(data["prompt"], str) and data["prompt"].strip(), "prompt")
 
 
-def render(path, data):
+def render(path, data, crop=None):
     validate(data)
-    image, stats = analyze(path)
+    image, stats = analyze(path, crop)
     buf = BytesIO()
     image.save(buf, format="PNG")
     marks, cards = [], []
@@ -70,12 +70,14 @@ def render(path, data):
         experiment=escape(data["experiment"]), extra=extra,
         image=base64.b64encode(buf.getvalue()).decode("ascii"),
         marks="".join(marks), cards="".join(cards), palette=palette,
+        scope=("仅统计框内像素（左、上、右、下）" + str(stats["crop"]) + " · "
+               if "crop" in stats else ""),
         size=" × ".join(map(str, stats["size"])),
         levels=" / ".join(f"{v}%" for v in stats["dark_mid_light"]))
 
 
-def generate(image, source, output):
-    html = render(image, json.loads(Path(source).read_text(encoding="utf-8")))
+def generate(image, source, output, crop=None):
+    html = render(image, json.loads(Path(source).read_text(encoding="utf-8")), crop)
     with Path(output).open("x", encoding="utf-8") as stream:
         stream.write(html)
 
@@ -84,5 +86,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name in ("image", "source", "output"):
         parser.add_argument(name)
+    add_crop_argument(parser)
     args = parser.parse_args()
-    generate(args.image, args.source, args.output)
+    try:
+        generate(args.image, args.source, args.output, args.crop)
+    except CropError as exc:
+        parser.error(str(exc))
