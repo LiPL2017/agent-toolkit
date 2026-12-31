@@ -7,43 +7,62 @@
 <title>$title · 美术鉴赏</title>
 <style>
 *{box-sizing:border-box}
-body{margin:auto;max-width:1340px;padding:3vw;background:#f6f7fb;color:#202238;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
-main{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:start}
-aside{position:sticky;top:16px;max-height:96vh;overflow:auto}
-article,aside{padding:22px;background:white;border-radius:16px;margin-bottom:16px}
-article:target{outline:2px solid #6448ce;outline-offset:-3px}
-h1,h2,p{margin:0 0 14px}h2{font-size:20px}p{white-space:pre-wrap}
-b,header{color:#6146bc}header{letter-spacing:.12em}small{color:#646676}
-label{cursor:pointer;margin-right:12px}input{accent-color:#6448ce}
-figure{position:relative;width:fit-content;margin:18px auto}
-img{display:block;width:auto;max-width:100%;max-height:53vh}
-#gray:checked~figure img{filter:grayscale(1)}
-#grid:checked~figure:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,transparent calc(100% - 1px),#ffffffbb 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffffbb 0);background-size:33.3333% 33.3333%}
-figure a{display:none;position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border:2px solid white;border-radius:50%;text-align:center;color:white;background:#5734ca;text-decoration:none;box-shadow:0 1px 7px #0006;z-index:1}
-#marks:checked~figure a{display:block}
-.colors{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;font:14px/1.6 monospace}
-.colors div{flex:1;min-width:65px}i{display:block;height:42px;border-radius:7px}
-@media(max-width:840px),print{main{display:block}aside{position:static;max-height:none}article{break-inside:avoid}}
+body{margin:0;color:#202238;background:#f5f6fa;font:16px/1.7 system-ui,sans-serif}
+header{display:flex;gap:20px;align-items:center;height:64px;padding:0 3vw;background:white;border-bottom:1px solid #dedfea}
+h1{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header b{white-space:nowrap}
+main{height:calc(100vh - 64px);height:calc(100dvh - 64px);display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,32vw,500px);padding:20px;gap:18px}
+aside,section{min-height:0;min-width:0;display:flex;flex-direction:column;border-radius:16px}
+aside{background:#1c1e27;color:white;padding:10px}
+.tools,nav{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:14px}
+label{cursor:pointer;user-select:none}
+.tools label,nav label{padding:5px 10px;border-radius:8px}
+.tools label{color:#d7d8e6;background:#30323e}
+input{position:absolute;width:1px;height:1px;opacity:0}
+#gray:checked~.tools [for=gray],#grid:checked~.tools [for=grid],#marks:checked~.tools [for=marks]{background:#ede8ff;color:#472e9b}
+#gray:focus-visible~.tools [for=gray],#grid:focus-visible~.tools [for=grid],#marks:focus-visible~.tools [for=marks]{outline:2px solid white}
+.stage{flex:1;min-height:0;display:grid;place-items:center;container-type:size;margin:12px 0}
+figure{margin:0;position:relative}
+img{display:block;max-width:100cqw;max-height:100cqh}
+#gray:checked~.stage img{filter:grayscale(1)}
+#grid:checked~.stage figure:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,transparent calc(100% - 1px),#ffffffbb 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffffbb 0);background-size:33.3333% 33.3333%}
+figure label{display:none;position:absolute;transform:translate(-50%,-50%);width:34px;height:34px;border:2px solid white;border-radius:50%;place-items:center;color:#362178;background:#fffffff2;font-weight:bold;box-shadow:0 1px 8px #0006;z-index:1}
+#marks:checked~.stage label{display:grid}
+figure label:hover{outline:5px solid #ffffff73}
+footer{text-align:center;font-size:14px;color:#d7d8e6}
+section{background:white;border:1px solid #e5e6ee;overflow:hidden}
+nav{padding:14px;justify-content:flex-start;border-bottom:1px solid #e5e6ee;gap:6px}
+nav label{min-width:32px;text-align:center;background:#f2f3f8}
+nav label:hover{background:#e5dfff}
+article{display:none;overflow:auto;overscroll-behavior:contain;padding:22px;overflow-wrap:anywhere}
+h2,p{margin:0 0 14px}h2{font-size:20px}p{white-space:pre-wrap}
+b{color:#6146bc}small{color:#646676}
+.colors{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px;font:14px/1.6 monospace}
+.colors div{flex:1;min-width:68px}i{display:block;height:42px;border-radius:7px}
+$rules
+@media(max-width:760px) and (orientation:portrait){
+header{height:44px}h1{font-size:16px}header b{display:none}
+main{height:calc(100dvh - 44px);padding:6px;gap:6px;grid-template-columns:100%;grid-template-rows:50% minmax(0,1fr)}
+aside{padding:5px 16px}.stage{margin:14px 0}footer{font-size:12px}
+nav{padding:7px;gap:4px}nav label{padding:4px 7px;min-width:28px}
+article{padding:13px 16px}
+}
+@media(max-height:520px) and (orientation:landscape){
+header,footer{display:none}main{height:100dvh;grid-template-columns:50% 1fr;padding:6px;gap:6px}
+nav,article{padding:8px}.tools{gap:3px}
+}
 </style>
 </head>
 <body>
-<header>美术鉴赏 · 单图解读</header>
-<h1>$title</h1>
+<header><b>美术鉴赏</b><h1>$title</h1></header>
 <main>
+$choices
 <aside>
-<input id="gray" type="checkbox"><label for="gray">灰度</label>
-<input id="grid" type="checkbox"><label for="grid">三分线</label>
-<input id="marks" type="checkbox" checked><label for="marks">观察点</label>
-<figure><img src="data:image/png;base64,$image" alt="作品预览">$marks</figure>
-<b>代表色与面积估计</b>
-<div class="colors">$palette</div>
-<div>暗 / 中 / 亮　$levels</div>
-<small>原图 $size · ${scope}按缩略图统计，透明处以白底合成。灰度分段为 0–84、85–169、170–255。编号为解读建议，可点选查看。</small>
+<input id="gray" type="checkbox"><input id="grid" type="checkbox"><input id="marks" type="checkbox" checked>
+<div class="tools"><label for="gray">灰度</label><label for="grid">三分线</label><label for="marks">观察点</label></div>
+<div class="stage"><figure><img src="data:image/png;base64,$image" alt="作品预览">$marks</figure></div>
+<footer>$hint</footer>
 </aside>
-<section>
-<article><h2>先看整体</h2><p>$summary</p></article>
-$cards
-<article><h2>换个画法会怎样？</h2><p>$experiment</p>$extra</article>
-</section>
+<section><nav aria-label="解读内容">$tabs</nav>$cards</section>
 </main>
 </body></html>

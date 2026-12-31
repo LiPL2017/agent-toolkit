@@ -74,13 +74,27 @@ class ReportTests(unittest.TestCase):
         result = self.report()
         self.assertEqual(result.returncode, 0, result.stderr)
         html = self.out.read_text(encoding="utf-8")
-        for token in ["&lt;script&gt;", "data:image/png;base64,", 'href="#f3"', "灰度"]:
+        for token in ["&lt;script&gt;", "data:image/png;base64,", 'for="f3"', "灰度"]:
             self.assertIn(token, html)
         for token in ["<script>", "复现提示词", "https://", str(self.pic)]:
             self.assertNotIn(token, html)
         self.assertNotEqual(self.report().returncode, 0)
         self.assertEqual(before, self.pic.read_bytes())
         self.assertEqual(len(list(self.root.iterdir())), 3)
+
+    def test_interactive_panels(self):
+        self.data["questions"] = ["光从哪来？"]
+        self.data["prompt"] = "海边 <远景>"
+        del self.data["findings"][1]["point"]
+        self.assertEqual(self.report().returncode, 0)
+        html = self.out.read_text(encoding="utf-8")
+        for key in ("overview", "f1", "f2", "f3", "experiment", "questions", "prompt", "colors"):
+            self.assertEqual(html.count(f'id="panel-{key}"'), 1)
+            self.assertIn(f'#{key}:checked ~ section #panel-{key}', html)
+            self.assertIn(f'<label for="{key}">', html)
+        self.assertIn('aria-controls="panel-overview" checked', html)
+        self.assertNotIn('for="f2" title=', html)
+        self.assertIn('海边 &lt;远景&gt;', html)
 
     def test_invalid(self):
         for point in [[True, 20], [101, 10], ["10", 5], [50]]:
