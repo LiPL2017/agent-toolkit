@@ -46,3 +46,9 @@ AI 助手会打开一个**只在你自己电脑上打开的本地网页**，方�
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+## 批量制作与审核
+
+方向不明确时，助手会比较构图与制作方法，先拿一个代表性镜头或资产验证，再制作其余内容。新建影视项目会逐项复核视频和成片，未通过时交给你决定是否返工。检测工具可辅助检查文件和画面变化，仍需实际观看和试听。
+
+开发者可查看[制作规划](skills/production-planning/SKILL.md)、[媒体复核](skills/media-quality-review/SKILL.md)和[固定评测](evals/README.md)。旧项目保留建项时的阶段配置。升级后所有质检报告（含转人工）须携带审核前记录的单元、批次和版本，详见[质检协议](skills/studio-orchestrator/SKILL.md#5-auto-critic-loop)。

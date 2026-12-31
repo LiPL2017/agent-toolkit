@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import critic_snapshot
 from helpers import write_text_domain_fixture
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -564,7 +565,7 @@ def test_authorization_id_inheritance_across_critic_retry_and_quota_exhaustion(t
 
     adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     state_machine.apply_critic_result(
-        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+        project_dir, "shot_01_kf", {**critic_snapshot(project_dir, "shot_01_kf"), "passed": False, "retryable": True}, critic_enabled=True
     )
     assert read_json(project_dir / "project.json")["units"][0]["status"] == "critic_retry"
 
@@ -581,7 +582,7 @@ def test_authorization_id_inheritance_across_critic_retry_and_quota_exhaustion(t
 
     adapter_loader.sync_run(project_dir, run2["run_id"], studio_root=REPO_ROOT)
     state_machine.apply_critic_result(
-        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+        project_dir, "shot_01_kf", {**critic_snapshot(project_dir, "shot_01_kf"), "passed": False, "retryable": True}, critic_enabled=True
     )
     assert read_json(project_dir / "project.json")["units"][0]["status"] == "critic_retry"
 
@@ -799,7 +800,7 @@ def test_authorization_rejects_model_mismatch_on_inherit_and_execute(tmp_path: P
     adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     state_machine.apply_critic_result(
-        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+        project_dir, "shot_01_kf", {**critic_snapshot(project_dir, "shot_01_kf"), "passed": False, "retryable": True}, critic_enabled=True
     )
 
     # 切换模型后尝试继承原授权 -> 必须拒绝
@@ -907,7 +908,7 @@ def test_allowed_models_multi_model_authorization_enforcement(tmp_path: Path) ->
     adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     state_machine.apply_critic_result(
-        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+        project_dir, "shot_01_kf", {**critic_snapshot(project_dir, "shot_01_kf"), "passed": False, "retryable": True}, critic_enabled=True
     )
 
     # 切为已授权集合内的 model-a -> 允许继承
@@ -975,7 +976,7 @@ def test_double_authorize_run_rejected(tmp_path: Path) -> None:
     adapter_loader.execute_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     adapter_loader.sync_run(project_dir, run1["run_id"], studio_root=REPO_ROOT)
     state_machine.apply_critic_result(
-        project_dir, "shot_01_kf", {"passed": False, "retryable": True}, critic_enabled=True
+        project_dir, "shot_01_kf", {**critic_snapshot(project_dir, "shot_01_kf"), "passed": False, "retryable": True}, critic_enabled=True
     )
     run2 = adapter_loader.compile_run(
         project_dir,

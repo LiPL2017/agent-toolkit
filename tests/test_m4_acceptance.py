@@ -28,6 +28,7 @@ if str(REPO_ROOT) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from helpers import critic_snapshot
 from helpers import make_valid_png as _make_valid_png  # noqa: E402
 
 from adapter_loader import compile_run, execute_run, sync_run  # noqa: E402
@@ -189,7 +190,7 @@ def _run_stage_with_critic_and_lock(
         apply_critic_result(
             proj_dir,
             uid,
-            {"passed": True, "retryable": False, "issues": []},
+            {**critic_snapshot(proj_dir, uid), "passed": True, "retryable": False, "issues": []},
             critic_enabled=True,
         )
 

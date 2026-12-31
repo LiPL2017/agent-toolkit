@@ -138,7 +138,7 @@ def validate_identifier(value: str, label: str = "id") -> str:
 
 def _is_valid_studio_root(candidate: Path) -> bool:
     """判断目录是否为合法的受信任 STUDIO_ROOT。"""
-    return (candidate / "domains" / "film-commercial" / "domain.json").is_file()
+    return any(path.is_file() for path in (candidate / "domains").glob("*/domain.json"))
 
 
 def resolve_studio_root(explicit_root: str | Path | None = None) -> Path:
@@ -150,7 +150,7 @@ def resolve_studio_root(explicit_root: str | Path | None = None) -> Path:
         candidate = Path(explicit_root).expanduser().resolve()
         if not _is_valid_studio_root(candidate):
             raise StudioError(
-                f"无效的 --studio-root 目录（缺少 domains/film-commercial/domain.json）: {candidate}"
+                f"无效的 --studio-root 目录（缺少 domains/*/domain.json）: {candidate}"
             )
         return candidate
 
@@ -159,7 +159,7 @@ def resolve_studio_root(explicit_root: str | Path | None = None) -> Path:
         candidate = Path(env_home).expanduser().resolve()
         if not _is_valid_studio_root(candidate):
             raise StudioError(
-                f"无效的 STUDIO_HOME 目录（缺少 domains/film-commercial/domain.json）: {candidate}"
+                f"无效的 STUDIO_HOME 目录（缺少 domains/*/domain.json）: {candidate}"
             )
         return candidate
 
@@ -168,7 +168,7 @@ def resolve_studio_root(explicit_root: str | Path | None = None) -> Path:
         if _is_valid_studio_root(parent):
             return parent
 
-    raise StudioError("无法定位受信任的 STUDIO_ROOT（未找到 domains/film-commercial/domain.json）")
+    raise StudioError("无法定位受信任的 STUDIO_ROOT（未找到 domains/*/domain.json）")
 
 
 def resolve_default_project_dir(project_slug: str, base_dir: Path | None = None) -> Path:

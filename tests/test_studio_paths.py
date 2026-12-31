@@ -34,7 +34,7 @@ def test_resolve_studio_root_env_and_explicit(
     import studio_paths
 
     fake_root = tmp_path / "custom_studio"
-    domain_file = fake_root / "domains" / "film-commercial" / "domain.json"
+    domain_file = fake_root / "domains" / "game-only" / "domain.json"
     domain_file.parent.mkdir(parents=True)
     domain_file.write_text('{"schema_version": "1.0"}\n', encoding="utf-8")
 

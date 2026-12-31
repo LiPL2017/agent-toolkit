@@ -278,6 +278,9 @@ def test_sync_run_publishes_assemble_deliverable_and_upserts_on_rework(
     assert deliv_v1.is_file()
     assert deliv_v1.read_bytes() == out_v1.read_bytes()
 
+    from state_machine import apply_critic_result
+    apply_critic_result(proj_dir, "master_cut", dict(unit_id="master_cut",
+                        run_id=manifest_1["run_id"], artifact_revision=1), critic_enabled=False)
     proj_v1 = read_json(proj_dir / "project.json")
     assert len(proj_v1["deliverables"]) == 1
     entry_v1 = proj_v1["deliverables"][0]

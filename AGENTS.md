@@ -19,7 +19,7 @@
 
 **核心约束：**
 - **Python 3.11+，零第三方运行时依赖**：`skills/studio-orchestrator/`、`domains/`、`adapters/` 仅使用标准库与原生 HTML/CSS/JS。
-- **禁止拆分仓库核心**：`studio_cli.py` 启动时定位 `STUDIO_ROOT`（需同时存在 `domains/film-commercial/domain.json` 与 `adapters/`）。不能只单独复制 `skills/studio-orchestrator/`。
+- **禁止拆分仓库核心**：`studio_cli.py` 启动时定位 `STUDIO_ROOT`（需同时存在 `domains/*/domain.json` 与 `adapters/`）。不能只单独复制 `skills/studio-orchestrator/`。
 - **语言与目录约束**：新增/修改的代码注释、docstring 与 Git 提交说明默认使用中文；不要跟踪 `superpowers/` 或 `.superpowers/`。
 - **密钥安全**：严禁要求用户将 API Key、Token 或账号密码明文发到聊天里；严禁在日志或回复中回显原始 Token。
 

@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 if __package__:
-    from . import visual_analysis
+    from . import quality_checks
 else:
-    import visual_analysis
+    import quality_checks
 
 import copy
 import hashlib
@@ -596,7 +596,7 @@ def validate_project(
     else:
         if isinstance(ref_assets, list):
             try:
-                visual_analysis.validate_profiles(bible, units)
+                quality_checks.validate_profiles(bible, units)
             except ValueError as exc:
                 errors.append(str(exc))
         for idx, unit in enumerate(units):
@@ -912,7 +912,7 @@ def commit_proposal(project_dir: Path, proposal: dict[str, Any]) -> dict[str, An
                     )
 
         try:
-            visual_analysis.validate_profiles(bible, project["units"])
+            quality_checks.validate_profiles(bible, project["units"])
         except ValueError as exc:
             raise ContractError(str(exc)) from exc
 

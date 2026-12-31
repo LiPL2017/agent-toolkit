@@ -40,6 +40,7 @@ from contract import (  # noqa: E402
     mark_stale,
     validate_project,
 )
+from helpers import critic_snapshot
 from state_machine import apply_critic_result, apply_review  # noqa: E402
 from studio_paths import read_json  # noqa: E402
 import web_server  # noqa: E402
@@ -231,7 +232,7 @@ def test_m1_full_offline_film_commercial_closed_loop(tmp_path: Path) -> None:
                             "status": "plan_draft",
                             "current_revision": 0,
                             "summary_plain": "手表表盘微距开场",
-                            "deps": {
+                            "dependencies": {
                                 "global_sections": ["style"],
                                 "subjects": ["hero_watch"],
                                 "references": [asset_id],
@@ -252,7 +253,7 @@ def test_m1_full_offline_film_commercial_closed_loop(tmp_path: Path) -> None:
                             "status": "plan_draft",
                             "current_revision": 0,
                             "summary_plain": "基于实拍参考图的侧面光影定版",
-                            "deps": {
+                            "dependencies": {
                                 "global_sections": ["style"],
                                 "subjects": ["hero_watch"],
                                 "references": [asset_id],
@@ -339,12 +340,12 @@ def test_m1_full_offline_film_commercial_closed_loop(tmp_path: Path) -> None:
         c1 = apply_critic_result(
             proj_dir,
             "shot_01",
-            {"passed": True, "score": 0.96, "summary": "表盘清晰无伪影"},
+            {**critic_snapshot(proj_dir, "shot_01"), "passed": True, "score": 0.96, "summary": "表盘清晰无伪影"},
         )
         c2 = apply_critic_result(
             proj_dir,
             "shot_02",
-            {"passed": True, "score": 0.92, "summary": "主体一致但高光偏硬"},
+            {**critic_snapshot(proj_dir, "shot_02"), "passed": True, "score": 0.92, "summary": "主体一致但高光偏硬"},
         )
         assert c1["status"] == "critic_passed"
         assert c2["status"] == "critic_passed"
@@ -407,7 +408,7 @@ def test_m1_full_offline_film_commercial_closed_loop(tmp_path: Path) -> None:
         apply_critic_result(
             proj_dir,
             "shot_02",
-            {"passed": True, "score": 0.97, "summary": "柔光过渡自然"},
+            {**critic_snapshot(proj_dir, "shot_02"), "passed": True, "score": 0.97, "summary": "柔光过渡自然"},
         )
         project = read_json(proj_dir / "project.json")
         g2_r2_web = _web_submit_review(

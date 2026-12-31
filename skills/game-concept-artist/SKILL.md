@@ -5,6 +5,10 @@ description: Use when handling game-asset-3d intake, plan, and concept_art stage
 
 # Game Concept Artist（游戏原画概念设计师）
 
+## 制作判断与纠偏
+
+先用[设计推演](../production-planning/references/direction.md)试两种剪影。放入目标尺寸和实际底色，遮住内部纹理看能否分辨职业或武器。混淆时先改变轮廓与镂空，避免靠发光描边区分全部等级。
+
 ## 角色定位与边界
 
 接收 visual-art-analyst 的观察，按阵营选择迁移规则，交编排器提交独立方案。使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并在 `dependencies` 中绑定对应 `visual_profile_*` 节及全部来源。

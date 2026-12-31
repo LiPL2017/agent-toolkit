@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 if __package__:
-    from . import visual_analysis
+    from . import quality_checks
 else:
-    import visual_analysis
+    import quality_checks
 
 import copy
 from pathlib import Path
@@ -179,12 +179,25 @@ def apply_critic_result(
                 f"当前状态为 {unit.get('status')!r}"
             )
 
-        if critic_enabled and visual_analysis.selected(unit):
-            bible = read_json(proj_dir / "assets_bible.json")
+        # 在同一把项目锁内核对送审时的快照，包括转人工的请求。
+        revision = critic_report.get("artifact_revision")
+        run_id = critic_report.get("run_id")
+        if (critic_report.get("unit_id") != unit_id
+                or type(revision) is not int or revision < 1
+                or type(unit.get("current_revision")) is not int
+                or revision != unit["current_revision"]
+                or not isinstance(run_id, str) or not run_id.strip()
+                or run_id != (unit.get("lineage") or {}).get("last_run_id")):
+            raise StateTransitionError("质检报告的 unit_id、run_id 或 artifact_revision 与当前产物不符，请重新审核")
+
+        if critic_enabled:
+            config = next((stage.get("critic") for stage in project.get("stages", [])
+                           if stage["id"] == unit.get("stage_id")), None)
             try:
-                visual_analysis.validate_profiles(bible, [unit], only_bound=True)
-                key = visual_analysis.selected(unit)[0]
-                visual_analysis.validate_review(bible["global_sections"][key], critic_report)
+                quality_checks.validate_report(
+                    unit, critic_report, config or {},
+                    lambda: read_json(proj_dir / "assets_bible.json"),
+                )
             except ValueError as exc:
                 raise StateTransitionError(str(exc)) from exc
 

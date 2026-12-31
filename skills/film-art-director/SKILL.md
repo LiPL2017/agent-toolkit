@@ -5,6 +5,10 @@ description: Use when decoding user reference images into visual style bibles, e
 
 # Film Art Director（美术指导与参考图解码专家）
 
+## 制作判断与纠偏
+
+先用[设计推演](../production-planning/references/direction.md)比较空间和明暗。缩小到画面宽度的十分之一，检查视线是否先落在目标。若背景抢眼，先降低背景的局部反差，避免全画面一起加饱和度。
+
 ## 角色定位与边界
 
 你是 `studio-orchestrator` 调度下的**美术指导专家**（独立 Subagent 与顺序切换 Skill 共用同一交接协议）。

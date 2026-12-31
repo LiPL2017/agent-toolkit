@@ -34,7 +34,7 @@ class VisualTests(unittest.TestCase):
         self.refs = [{"id": k, "path": f"refs/{k}.png"} for k in self.profile["sources"]]
         self.unit = dict(
             id="shot",
-            status="generated",
+            status="generated", current_revision=1,
             stage_id="keyframe_production",
             dependencies=dict(global_sections=[KEY], references=["palace", "mountain"]),
             spec_pro=dict(capability="image_generation", prompt="sky palace"),
@@ -50,7 +50,7 @@ class VisualTests(unittest.TestCase):
         self.commit("bible", {"global_sections." + KEY: self.profile, "reference_assets": self.refs})
         bible = read(self.path / "assets_bible.json")
         digest = contract.compute_dependency_hash(self.path, {}, bible, self.unit)
-        self.unit["lineage"] = {"dependency_hash_used": digest}
+        self.unit["lineage"] = {"dependency_hash_used": digest, "last_run_id": "r1"}
         self.commit("project", {"units": [self.unit]})
 
     def test_domains_stage_bindings(self):
@@ -136,7 +136,7 @@ class VisualTests(unittest.TestCase):
 
     def test_review(self):
         self.bind()
-        report = {"passed": True}
+        report = dict(passed=True, unit_id="shot", run_id="r1", artifact_revision=1)
         def apply():
             return state_machine.apply_critic_result(self.path, "shot", report)
         with self.assertRaises(state_machine.StateTransitionError):
@@ -172,5 +172,19 @@ class VisualTests(unittest.TestCase):
 
     def test_disabled_review(self):
         self.bind()
-        unit = state_machine.apply_critic_result(self.path, "shot", {}, critic_enabled=False)
+        unit = state_machine.apply_critic_result(self.path, "shot", dict(unit_id="shot", run_id="r1", artifact_revision=1), critic_enabled=False)
         self.assertEqual(unit["status"], "awaiting_human")
+
+    def test_late_report_cannot_update_new_publication(self):
+        self.bind()
+        old = dict(unit_id="shot", run_id="r1", artifact_revision=1, passed=False)
+        project = read(self.path / "project.json")
+        unit = project["units"][0]
+        unit.update(current_revision=2, lineage={"last_run_id": "r2"})
+        write(self.path / "project.json", project)
+        for report in (old, {}, dict(old, run_id="r2"), dict(old, artifact_revision=2),
+                       dict(old, run_id="r2", artifact_revision=2, unit_id="other")):
+            for enabled in (True, False):
+                with self.assertRaisesRegex(state_machine.StateTransitionError, "artifact_revision"):
+                    state_machine.apply_critic_result(self.path, "shot", report, critic_enabled=enabled)
+                self.assertEqual(read(self.path / "project.json"), project)

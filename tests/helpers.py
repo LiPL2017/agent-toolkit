@@ -143,3 +143,11 @@ def write_text_domain_fixture(
         encoding="utf-8",
     )
     return extra_domains_dir
+
+
+def critic_snapshot(project_dir, uid):
+    """模拟审核开始时取得单元的发布快照。"""
+    project = json.loads((project_dir / "project.json").read_text(encoding="utf-8"))
+    unit = next(u for u in project["units"] if u["id"] == uid)
+    return dict(unit_id=uid, run_id=unit["lineage"]["last_run_id"],
+                artifact_revision=unit["current_revision"])

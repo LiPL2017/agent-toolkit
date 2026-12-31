@@ -637,7 +637,7 @@ def test_cli_remaining_subcommands_coverage(tmp_path: Path) -> None:
 
     report_path = _write_json(
         tmp_path / "critic_pass.json",
-        {"passed": True, "score": 0.95, "summary": "画面达标"},
+        {"unit_id": "kf_01", "run_id": comp2["run_id"], "artifact_revision": 1, "passed": True, "score": 0.95, "summary": "画面达标"},
     )
     critic_res = _parse_json_stdout(
         _run_cli(

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import critic_snapshot
 
 # 将 skills/studio-orchestrator/scripts 加入模块搜索路径
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -325,10 +326,10 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     project_dir, project, _ = _seed_project(
         tmp_path,
         units=[
-            _make_unit("shot_retry", status="generated", current_revision=1),
-            _make_unit("shot_non_retry", status="generated", current_revision=1),
-            _make_unit("shot_disabled", status="generated", current_revision=1),
-            _make_unit("shot_pass", status="generated", current_revision=1),
+            _make_unit("shot_retry", status="generated", current_revision=1, lineage={"last_run_id": "run_test"}),
+            _make_unit("shot_non_retry", status="generated", current_revision=1, lineage={"last_run_id": "run_test"}),
+            _make_unit("shot_disabled", status="generated", current_revision=1, lineage={"last_run_id": "run_test"}),
+            _make_unit("shot_pass", status="generated", current_revision=1, lineage={"last_run_id": "run_test"}),
             _make_unit("shot_not_gen", status="pending", current_revision=0),
         ],
         intake_status="completed",
@@ -347,7 +348,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u1 = state_machine.apply_critic_result(
         project_dir,
         "shot_retry",
-        {"passed": False, "retryable": True, "issues": ["tiny_text"]},
+        {**critic_snapshot(project_dir, "shot_retry"), "passed": False, "retryable": True, "issues": ["tiny_text"]},
     )
     assert u1["status"] == "critic_retry"
     assert u1["lineage"]["auto_retry_count"] == 1
@@ -363,7 +364,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u2 = state_machine.apply_critic_result(
         project_dir,
         "shot_retry",
-        {"passed": False, "retryable": True, "issues": ["blur"]},
+        {**critic_snapshot(project_dir, "shot_retry"), "passed": False, "retryable": True, "issues": ["blur"]},
     )
     assert u2["status"] == "critic_retry"
     assert u2["lineage"]["auto_retry_count"] == 2
@@ -378,7 +379,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u3 = state_machine.apply_critic_result(
         project_dir,
         "shot_retry",
-        {"passed": False, "retryable": True, "issues": ["still_blur"]},
+        {**critic_snapshot(project_dir, "shot_retry"), "passed": False, "retryable": True, "issues": ["still_blur"]},
     )
     assert u3["status"] == "needs_human"
     assert u3["lineage"]["auto_retry_count"] == 2
@@ -387,7 +388,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u_nr = state_machine.apply_critic_result(
         project_dir,
         "shot_non_retry",
-        {"passed": False, "retryable": False, "issues": ["product_shape_broken"]},
+        {**critic_snapshot(project_dir, "shot_non_retry"), "passed": False, "retryable": False, "issues": ["product_shape_broken"]},
     )
     assert u_nr["status"] == "needs_human"
     assert u_nr["lineage"].get("auto_retry_count", 0) == 0
@@ -396,7 +397,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u_dis = state_machine.apply_critic_result(
         project_dir,
         "shot_disabled",
-        {"passed": False, "retryable": True},
+        {**critic_snapshot(project_dir, "shot_disabled"), "passed": False, "retryable": True},
         critic_enabled=False,
     )
     assert u_dis["status"] == "awaiting_human"
@@ -405,7 +406,7 @@ def test_t08_critic_max_two_auto_retries_then_needs_human(tmp_path: Path) -> Non
     u_pass = state_machine.apply_critic_result(
         project_dir,
         "shot_pass",
-        {"passed": True, "issues": []},
+        {**critic_snapshot(project_dir, "shot_pass"), "passed": True, "issues": []},
     )
     assert u_pass["status"] == "critic_passed"
 
@@ -427,7 +428,7 @@ def test_t17_accept_stale_exempts_current_hash(tmp_path: Path) -> None:
                 dependencies={"global_sections": ["visual_style"], "subjects": [], "references": ["ref_bg"]},
                 depends_on=[{"unit_id": "shot_01_kf", "artifact_id": "kf_main"}],
             ),
-            _make_unit("shot_03_gen", status="generated", current_revision=1),
+            _make_unit("shot_03_gen", status="generated", current_revision=1, lineage={"last_run_id": "run_test"}),
         ],
         intake_status="completed",
         plan_status="approved",

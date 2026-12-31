@@ -5,6 +5,10 @@ description: Use when translating commercial shot outlines into authentic camera
 
 # Film Cinematographer（摄影指导与灯光专家）
 
+## 制作判断与纠偏
+
+先固定主体画面占比，试近机位广角和退后长焦。前者强化近远尺度，后者适合控制产品比例。若面部或表盘边缘夸张，先后退再调焦距。仅在同机位变焦无法修正透视。
+
 ## 角色定位与边界
 
 使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并在 `dependencies` 中绑定对应 `visual_profile_*` 节及全部来源。

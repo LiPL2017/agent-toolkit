@@ -105,3 +105,9 @@ def validate_review(profile, report):
             _check(_text(check.get("fix")), f"{key} 缺少修改建议")
             if rule["mode"] != "prefer":
                 _check(report.get("passed") is False, f"{key} 未满足，禁止通过")
+
+
+def validate_bound_report(bible, unit, report):
+    """仅校验当前产物绑定的视觉方案。"""
+    validate_profiles(bible, [unit], only_bound=True)
+    validate_review(bible["global_sections"][selected(unit)[0]], report)

@@ -31,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from helpers import critic_snapshot
 from helpers import make_valid_png as _make_valid_png  # noqa: E402
 
 from adapter_loader import (  # noqa: E402
@@ -333,7 +334,7 @@ def test_m3_film_commercial_full_5_stage_pipeline_and_web_delivery_view(
         apply_critic_result(
             proj_dir,
             kf_id,
-            {"passed": True, "retryable": False, "issues": []},
+            {**critic_snapshot(proj_dir, kf_id), "passed": True, "retryable": False, "issues": []},
             critic_enabled=True,
         )
 
@@ -357,7 +358,7 @@ def test_m3_film_commercial_full_5_stage_pipeline_and_web_delivery_view(
     assert _get_stage(project, "keyframe_production")["status"] == "approved"
     assert project["current_stage_id"] == "video_production"
 
-    # 5. 运行 video_production -> 无 Critic 自动推进 awaiting_human -> Gate 3 锁版
+    # 5. 运行 video_production -> 逐项审核 -> Gate 3 锁版
     vid_manifest = compile_run(
         proj_dir, stage_id="video_production", studio_root=REPO_ROOT
     )
@@ -365,6 +366,12 @@ def test_m3_film_commercial_full_5_stage_pipeline_and_web_delivery_view(
     vid_sync = sync_run(proj_dir, vid_manifest["run_id"], studio_root=REPO_ROOT)
     assert set(vid_sync["published"]) == {"shot_01_vid", "shot_02_vid"}
 
+    project = read_json(proj_dir / "project.json")
+    for uid in vid_sync["published"]:
+        checks = {rule: {"matched": True, "evidence": "测试镜头 0.5s 通过"}
+                  for rule in ("identity", "motion", "temporal_consistency", "continuity")}
+        apply_critic_result(proj_dir, uid, {**critic_snapshot(proj_dir, uid),
+                                           "passed": True, "checks": checks})
     project = read_json(proj_dir / "project.json")
     g3_res = apply_review(
         proj_dir,
@@ -399,6 +406,11 @@ def test_m3_film_commercial_full_5_stage_pipeline_and_web_delivery_view(
     assert deliv_file.is_file()
     assert deliv_file.read_bytes() == final_out.read_bytes()
 
+    project = read_json(proj_dir / "project.json")
+    checks = {rule: {"matched": True, "evidence": "测试成片 1s 通过"}
+              for rule in ("delivery_format", "audio_sync", "titles", "transitions")}
+    apply_critic_result(proj_dir, "final_cut", {**critic_snapshot(proj_dir, "final_cut"),
+                                               "passed": True, "checks": checks})
     project = read_json(proj_dir / "project.json")
     assert len(project["deliverables"]) == 1
     assert project["deliverables"][0]["id"] == "hero_ad_15s"

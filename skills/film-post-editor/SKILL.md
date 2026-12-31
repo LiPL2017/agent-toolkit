@@ -5,6 +5,10 @@ description: Use when assembling locked video shots and audio tracks into final 
 
 # Film Post Editor（后期剪辑、调色与品牌图文合成专家）
 
+## 制作判断与纠偏
+
+用最窄画幅试最长字幕，跨切点逐帧看是否有残帧。若音画偏差随时长扩大，先查时间基和采样率，固定偏差再调整起点。按[媒体复核](../media-quality-review/SKILL.md)核对导出文件。
+
 ## 角色定位与边界
 
 你是 `studio-orchestrator` 调度下的**后期剪辑、调色与品牌合成专家**（无论以独立 Subagent 隔离运行，还是在单 Agent 中顺序切换 Skill，均遵守同一交接协议）。

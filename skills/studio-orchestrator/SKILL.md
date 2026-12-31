@@ -60,6 +60,8 @@ The CLI also enforces this brake directly and rejects `compile` / `run` while `w
 
 ## 3. Multi-Role Specialist Execution & Scoped Change Proposals
 
+影视与游戏美术方案先用 [制作规划](../production-planning/SKILL.md) 比较方向、可用技术与代表性小样。将选择写入既有方案卡。批量制作先在当前阶段用下节 --units 验证代表单元，避免一次编译全量。并行专家只读同一快照，汇总冲突后按最新版本逐项提交，过期提案先复核再提交。
+
 Keep the orchestrator context clean when executing domain specialist Skills (e.g., art direction, planning, cinematography):
 
 - **Preferred (host supports subagents):** Spawn an isolated subagent per specialist Skill, passing only the intake snapshot or target unit slice and the current `project_revision`.
@@ -155,6 +157,10 @@ Follow the strict immutable batch lifecycle for every production or rework pass:
 
 For stages with `critic.enabled: true`:
 
+审核前从同一次 project.json 读取单元 id、lineage.last_run_id、current_revision，分别保存为报告的 unit_id、run_id、artifact_revision。即便转人工也须携带三项。版本冲突时丢弃旧结论并重看新产物，禁止只换编号。重新生成会清除上版报告。
+
+图片和视频按[媒体复核](../media-quality-review/SKILL.md)实际检查。阶段 critic.require_evidence 为真时，按项目该阶段 critic.rules 逐项提交 checks。检查能力不足时直接按下方 --critic-disabled 转人工，不写通过结论。视频和成片默认零自动重试。
+
 对绑定 visual_profile_ 节的单元，调用 visual-art-analyst 的视觉复核流程，传入原图、选定规则和产物，将 visual_checks 合并进下述报告。无看图能力时按人工审核路径处理。
 
 1. Evaluate each synced `generated` unit against universal rules (artifact-free, integrity) and domain-specific rules declared in `domain.json` (e.g., `commercial_product_fidelity`, `commercial_no_rendered_small_text`, `commercial_overlay_safe_space`).
@@ -176,7 +182,7 @@ For stages with `critic.enabled: true`:
        --inherit-auth <auth_id>
      ```
      Followed by `run` -> `sync` -> `critic`. Each manual round allows at most `1 initial + 2 auto retries = 3` attempts per unit.
-   - `needs_human` (`retryable=false`, retries exhausted, quota exhausted, or inspection impossible): stop retrying immediately and surface the unit clearly on the Web panel for human review.
+   - `needs_human` (`retryable=false`, retries exhausted, quota exhausted): stop retrying immediately and surface the unit clearly on the Web panel for human review.
 
 If a `critic_retry` unit turns `stale` due to upstream changes, stop auto-retrying and ask the user whether to rework or keep.
 

@@ -5,6 +5,10 @@ description: Use when specifying physical camera movement, frame_bucket duration
 
 # Film Motion Director（运镜与动态镜头导演）
 
+## 制作判断与纠偏
+
+按预备、发力、接触、余势标记动作峰值。跟踪落脚点和背景固定点，区分镜头移动与脚滑。手持物漂移时缩小旋转幅度，优先保住接触关系。按[媒体复核](../media-quality-review/SKILL.md)检查整段。
+
 ## 角色定位与边界
 
 使用参考风格时读取 visual-art-analyst 已选方案，逐条落实到提示词并在 `dependencies` 中绑定对应 `visual_profile_*` 节及全部来源。

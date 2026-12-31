@@ -129,6 +129,12 @@
       "kind": "unit_production",
       "skills": ["film-motion-director"],
       "supported_capabilities": ["video_generation"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 0,
+        "require_evidence": true,
+        "rules": ["identity", "motion", "temporal_consistency", "continuity"]
+      },
       "ui_widget": "gallery_review",
       "gate": {
         "id": "gate_3_videos",
@@ -143,6 +149,12 @@
       "kind": "assemble",
       "skills": ["film-sound-designer", "film-post-editor"],
       "supported_capabilities": ["media_compose"],
+      "critic": {
+        "enabled": true,
+        "max_auto_retries": 0,
+        "require_evidence": true,
+        "rules": ["delivery_format", "audio_sync", "titles", "transitions"]
+      },
       "ui_widget": "delivery_view",
       "gate": {
         "id": "gate_4_final",

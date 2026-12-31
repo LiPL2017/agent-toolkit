@@ -39,6 +39,7 @@ if str(REPO_ROOT) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from helpers import critic_snapshot
 from helpers import (  # noqa: E402
     make_valid_png as _make_valid_png,
     parse_frontmatter as _parse_frontmatter,
@@ -385,7 +386,7 @@ def test_t16_backend_hotswitch_direct_model_to_colab_preserves_locked_lineage(
     apply_critic_result(
         proj_dir,
         "shot_01_kf",
-        {"passed": True, "score": 0.96, "summary": "表壳质感锐利，留白合规"},
+        {**critic_snapshot(proj_dir, "shot_01_kf"), "passed": True, "score": 0.96, "summary": "表壳质感锐利，留白合规"},
     )
     project = read_json(proj_dir / "project.json")
     apply_review(

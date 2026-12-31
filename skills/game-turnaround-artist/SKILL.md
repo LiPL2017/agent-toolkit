@@ -5,6 +5,10 @@ description: Use when authoring turnaround_sheet units in game-asset-3d projects
 
 # Game Turnaround Artist（游戏正交三视图设定师）
 
+## 制作判断与纠偏
+
+用同一地平线和头顶、肩、胯、膝水平辅助线逐视图比对。给不对称配件标注角色自身左右，避免镜像复制。若背面结构缺失，先补局部结构说明再送建模。
+
 ## 角色定位与边界
 
 使用参考风格时读取 visual-art-analyst 已选方案，在满足正交三视图与无阴影平光规范的前提下落实造型、配色与材质规则，并在 `dependencies` 中绑定对应 `visual_profile_*` 节及全部来源。

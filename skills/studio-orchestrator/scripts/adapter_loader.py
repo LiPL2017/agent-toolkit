@@ -12,9 +12,9 @@
 from __future__ import annotations
 
 if __package__:
-    from . import visual_analysis
+    from . import quality_checks
 else:
-    import visual_analysis
+    import quality_checks
 
 import copy
 import importlib
@@ -596,7 +596,7 @@ def compile_run(
             )
 
         try:
-            visual_analysis.validate_profiles(bible, eligible_units, only_bound=True)
+            quality_checks.validate_profiles(bible, eligible_units, only_bound=True)
         except ValueError as exc:
             raise RunLifecycleError(str(exc)) from exc
 
@@ -1142,6 +1142,8 @@ def sync_run(
             if isinstance(u, dict) and "id" in u
         }
         stage_defs_by_id = {s["id"]: s for s in active_stages(domain)}
+        # 与质检写入保持一致，按项目初始化时冻结的阶段规则执行。
+        project_stages = {s["id"]: s for s in project["stages"]}
         raw_root = ensure_within(run_dir, "raw")
         proj_resolved = proj_dir.resolve()
 
@@ -1296,6 +1298,7 @@ def sync_run(
             unit["artifacts"] = published_artifacts
             unit["current_revision"] = target_rev
             lineage["last_run_id"] = run_id
+            lineage.pop("critic_report", None)
             lineage["dependency_hash_used"] = item["dependency_hash"]
             lineage["input_hash_used"] = item["input_hash"]
             lineage["exempted_dependency_hash"] = None
@@ -1361,7 +1364,7 @@ def sync_run(
                 staled_inflight.append(uid)
             else:
                 # 7. 无 Critic 阶段自动推进 generated -> awaiting_human
-                critic_cfg = stage_def.get("critic") if isinstance(stage_def, dict) else None
+                critic_cfg = project_stages.get(unit.get("stage_id"), {}).get("critic")
                 critic_enabled = (
                     bool(critic_cfg.get("enabled"))
                     if isinstance(critic_cfg, dict)
