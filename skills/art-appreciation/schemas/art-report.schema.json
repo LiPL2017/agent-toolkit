@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "summary", "findings", "experiment"],
+  "properties": {
+    "title": {"$ref": "#/$defs/text"},
+    "summary": {"$ref": "#/$defs/text"},
+    "experiment": {"$ref": "#/$defs/text"},
+    "questions": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "prompt": {"$ref": "#/$defs/text"},
+    "findings": {
+      "type": "array", "minItems": 3, "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["topic", "observation", "effect", "practice"],
+        "properties": {
+          "topic": {"$ref": "#/$defs/text"},
+          "observation": {"$ref": "#/$defs/text"},
+          "effect": {"$ref": "#/$defs/text"},
+          "practice": {"$ref": "#/$defs/text"},
+          "point": {
+            "type": "array", "minItems": 2, "maxItems": 2,
+            "items": {"type": "number", "minimum": 0, "maximum": 100}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {"text": {"type": "string", "pattern": "\\S"}}
+}

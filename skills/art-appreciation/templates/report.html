@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">
+<title>$title · 美术鉴赏</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1340px;padding:3vw;background:#f6f7fb;color:#202238;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:start}
+aside{position:sticky;top:16px;max-height:96vh;overflow:auto}
+article,aside{padding:22px;background:white;border-radius:16px;margin-bottom:16px}
+article:target{outline:2px solid #6448ce;outline-offset:-3px}
+h1,h2,p{margin:0 0 14px}h2{font-size:20px}p{white-space:pre-wrap}
+b,header{color:#6146bc}header{letter-spacing:.12em}small{color:#646676}
+label{cursor:pointer;margin-right:12px}input{accent-color:#6448ce}
+figure{position:relative;width:fit-content;margin:18px auto}
+img{display:block;width:auto;max-width:100%;max-height:53vh}
+#gray:checked~figure img{filter:grayscale(1)}
+#grid:checked~figure:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,transparent calc(100% - 1px),#ffffffbb 0),linear-gradient(to bottom,transparent calc(100% - 1px),#ffffffbb 0);background-size:33.3333% 33.3333%}
+figure a{display:none;position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border:2px solid white;border-radius:50%;text-align:center;color:white;background:#5734ca;text-decoration:none;box-shadow:0 1px 7px #0006;z-index:1}
+#marks:checked~figure a{display:block}
+.colors{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;font:14px/1.6 monospace}
+.colors div{flex:1;min-width:65px}i{display:block;height:42px;border-radius:7px}
+@media(max-width:840px),print{main{display:block}aside{position:static;max-height:none}article{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>美术鉴赏 · 单图解读</header>
+<h1>$title</h1>
+<main>
+<aside>
+<input id="gray" type="checkbox"><label for="gray">灰度</label>
+<input id="grid" type="checkbox"><label for="grid">三分线</label>
+<input id="marks" type="checkbox" checked><label for="marks">观察点</label>
+<figure><img src="data:image/png;base64,$image" alt="作品预览">$marks</figure>
+<b>代表色与面积估计</b>
+<div class="colors">$palette</div>
+<div>暗 / 中 / 亮　$levels</div>
+<small>原图 $size · 按缩略图统计，透明处以白底合成。灰度分段为 0–84、85–169、170–255。编号为解读建议，可点选查看。</small>
+</aside>
+<section>
+<article><h2>先看整体</h2><p>$summary</p></article>
+$cards
+<article><h2>换个画法会怎样？</h2><p>$experiment</p>$extra</article>
+</section>
+</main>
+</body></html>
