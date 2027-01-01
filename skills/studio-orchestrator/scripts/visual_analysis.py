@@ -111,3 +111,13 @@ def validate_bound_report(bible, unit, report):
     """仅校验当前产物绑定的视觉方案。"""
     validate_profiles(bible, [unit], only_bound=True)
     validate_review(bible["global_sections"][selected(unit)[0]], report)
+    if (unit.get("spec_pro") or {}).get("capability") == "scene_variation":
+        continuity = report.get("scene_checks")
+        _check(isinstance(continuity, dict), "衍生镜头须与原始定帧对照")
+        for key in ("identity", "shot"):
+            item = continuity.get(key)
+            _check(isinstance(item, dict) and type(item.get("matched")) is bool
+                   and _text(item.get("evidence")), f"缺少场景核对证据：{key}")
+            if not item["matched"]:
+                _check(_text(item.get("fix")) and report.get("passed") is False,
+                       f"{key} 未满足，须给出修正建议并退回")

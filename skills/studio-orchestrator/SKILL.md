@@ -93,6 +93,8 @@ Proposal contract:
 - If out-of-band edits were made to `assets_bible.json` or `refs/` files, run `studio_cli.py mark-stale --project-dir <project-dir>` so fingerprints and `stale` flags stay exact.
 
 ## 4. Round Budget Authorization & Run Lifecycle
+影视多机位和风格迁移按[场景定帧流程](references/scene-frames.md)分批编译。先锁定 GPT 原帧，再按图像顺序交给 Google。衍生镜头须另外提交 scene_checks。
+
 
 Follow the strict immutable batch lifecycle for every production or rework pass:
 

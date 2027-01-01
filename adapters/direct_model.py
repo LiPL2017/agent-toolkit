@@ -406,6 +406,8 @@ class DirectModelAdapter(BaseAdapter):
                         "full_prompt": spec_pro.get("full_prompt", spec_pro.get("prompt")),
                         "summary_plain": str(item.get("summary_plain") or ""),
                         "reference_inputs": _extract_reference_paths(inputs),
+                        **({"requested_tool": "GPT Image" if spec_pro["scene_task"]["kind"] == "frame"
+                            else "Google Gemini Image"} if "scene_task" in spec_pro else {}),
                         "expected_outputs": expected_outputs,
                         "register_commands": register_commands,
                         "metadata_note": "仅在宿主工具真实返回时传入 --model / --seed，切勿伪造。",
@@ -683,6 +685,26 @@ class DirectModelAdapter(BaseAdapter):
                     )
                     continue
 
+            scene_images = []
+            if capability == "scene_variation":
+                try:
+                    images = (spec_pro.get("inputs") or {}).get("images")
+                    if provider != "gemini_image" or not isinstance(images, list) or not images:
+                        raise AdapterError("场景衍生需要 Google 图像模型与已锁定的定帧")
+                    for relative in images:
+                        path = ensure_within(proj_dir, relative)
+                        mime = mimetypes.guess_type(path.name)[0]
+                        if mime not in ("image/png", "image/jpeg", "image/webp"):
+                            raise AdapterError("场景输入格式错误")
+                        scene_images.append((mime, path.read_bytes()))
+                except (AdapterError, OSError) as exc:
+                    failed_count += 1
+                    results_items[unit_id] = _build_item_result(
+                        item_status="failed", provider=provider, model=model, seed=None,
+                        error=_redact_secret(f"invalid_scene_input:{exc}", api_key),
+                    )
+                    continue
+
             # 构造对应供应商的真实 HTTP 请求
             if provider == "openai_compatible":
                 req = self._build_openai_request(
@@ -704,6 +726,7 @@ class DirectModelAdapter(BaseAdapter):
                     prompt=str(prompt) if prompt is not None else "",
                     ref_bytes=ref_bytes,
                     ref_mime=ref_mime,
+                    scene_images=scene_images,
                 )
 
             # 发起网络调用：4xx 标记 failed；3xx 重定向 / 5xx / 超时 / 断连 / 200 解析失败一律标记 unknown（T11）
@@ -829,18 +852,14 @@ class DirectModelAdapter(BaseAdapter):
         prompt: str,
         ref_bytes: bytes,
         ref_mime: str,
+        scene_images: list[tuple[str, bytes]] | None = None,
     ) -> urllib.request.Request:
-        """构造 ``gemini_image`` 请求，密钥仅置于 ``x-goog-api-key`` 请求头中。"""
-        parts: list[dict[str, Any]] = []
-        if capability == "single_image_edit":
-            parts.append(
-                {
-                    "inlineData": {
-                        "mimeType": ref_mime,
-                        "data": base64.b64encode(ref_bytes).decode("ascii"),
-                    }
-                }
-            )
+        """按提示词中的图片编号依次发送，密钥仅置于请求头。"""
+        images = [(ref_mime, ref_bytes)] if capability == "single_image_edit" else scene_images or []
+        parts: list[dict[str, Any]] = [
+            {"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode("ascii")}}
+            for mime, data in images
+        ]
         parts.append({"text": prompt})
         payload = {
             "contents": [{"parts": parts}],

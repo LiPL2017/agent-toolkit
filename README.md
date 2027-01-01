@@ -52,3 +52,7 @@ MIT — see [LICENSE](./LICENSE).
 方向不明确时，助手会比较构图与制作方法，先拿一个代表性镜头或资产验证，再制作其余内容。新建影视项目会逐项复核视频和成片，未通过时交给你决定是否返工。检测工具可辅助检查文件和画面变化，仍需实际观看和试听。
 
 开发者可查看[制作规划](skills/production-planning/SKILL.md)、[媒体复核](skills/media-quality-review/SKILL.md)和[固定评测](evals/README.md)。旧项目保留建项时的阶段配置。升级后所有质检报告（含转人工）须携带审核前记录的单元、批次和版本，详见[质检协议](skills/studio-orchestrator/SKILL.md#5-auto-critic-loop)。
+
+## 同一场景的多个镜头
+
+可以说“用 GPT 先做天宫定帧，确认后让 Google 出俯拍和近景，保留原图的金色逆光”。广告和剧情短片都可以用。先审核一个镜头，再批量制作。每个新机位都回到同一张已确认定帧，必要时另外提供原始风格图、构图、角色或道具图。默认生成网页操作清单，接口模式需要单独配置。详见[多机位制作](skills/studio-orchestrator/references/scene-frames.md)。

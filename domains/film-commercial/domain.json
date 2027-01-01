@@ -26,7 +26,7 @@
     "env_options": [
       {
         "names": ["OPENAI_API_KEY", "GEMINI_API_KEY"],
-        "required_for": ["image_generation", "single_image_edit"],
+        "required_for": ["image_generation", "single_image_edit", "scene_frame", "scene_variation"],
         "when": "execution_mode==http_api",
         "note": "选 host_native（手动/网页/内置浏览器）或 colab_media 时无需 API Key"
       }
@@ -49,6 +49,16 @@
         "aspect_ratio": "16:9",
         "resolution": "1280x720"
       }
+    },
+    "scene_frame": {
+      "adapter": "direct_model",
+      "execution_mode": "host_native",
+      "provider": "openai_compatible"
+    },
+    "scene_variation": {
+      "adapter": "direct_model",
+      "execution_mode": "host_native",
+      "provider": "gemini_image"
     },
     "single_image_edit": {
       "adapter": "direct_model",
@@ -104,7 +114,7 @@
       "title_plain": "画面定稿（母版首帧生成）",
       "kind": "unit_production",
       "skills": ["film-cinematographer", "visual-art-analyst"],
-      "supported_capabilities": ["image_generation", "single_image_edit"],
+      "supported_capabilities": ["image_generation", "single_image_edit", "scene_frame", "scene_variation"],
       "critic": {
         "enabled": true,
         "max_auto_retries": 2,

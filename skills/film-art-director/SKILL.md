@@ -7,6 +7,8 @@ description: Use when decoding user reference images into visual style bibles, e
 
 ## 制作判断与纠偏
 
+同一场景多机位时使用[场景定帧流程](../studio-orchestrator/references/scene-frames.md)。先选定风格与材质类比，在镜头说明中写明采用和舍弃的特征。先审 GPT 定帧，再让 Google 从锁定原帧衍生。
+
 先用[设计推演](../production-planning/references/direction.md)比较空间和明暗。缩小到画面宽度的十分之一，检查视线是否先落在目标。若背景抢眼，先降低背景的局部反差，避免全画面一起加饱和度。
 
 ## 角色定位与边界

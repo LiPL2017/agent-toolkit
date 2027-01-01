@@ -12,9 +12,9 @@
 from __future__ import annotations
 
 if __package__:
-    from . import quality_checks
+    from . import quality_checks, scene_frames
 else:
-    import quality_checks
+    import quality_checks, scene_frames
 
 import copy
 import importlib
@@ -612,6 +612,7 @@ def compile_run(
         resolved_profile_sanitized: dict[str, Any] = {}
         unit_profiles_sanitized: dict[str, dict[str, Any]] = {}
 
+        compiled_specs = {}
         for unit in eligible_units:
             _validate_unit_inputs(proj_dir, unit)
             capability = (unit.get("spec_pro") or {}).get("capability")
@@ -624,6 +625,12 @@ def compile_run(
                 raise RunLifecycleError(
                     f"engine_profiles 缺少能力 {capability!r} 的配置"
                 )
+            try:
+                compiled_specs[unit["id"]] = scene_frames.compile_spec(
+                    proj_dir, project, bible, unit, profile
+                )
+            except ValueError as exc:
+                raise RunLifecycleError(f"{unit['id']}: {exc}") from exc
             adapter_id = profile.get("adapter")
             if adapter_id is None:
                 raise RunLifecycleError(
@@ -699,7 +706,7 @@ def compile_run(
                         proj_dir, project, bible, unit
                     ),
                     "input_hash": compute_input_hash(proj_dir, project, bible, unit),
-                    "spec_pro": copy.deepcopy(unit.get("spec_pro") or {}),
+                    "spec_pro": compiled_specs[unit["id"]],
                     "profile": copy.deepcopy(unit_profiles_sanitized[unit["id"]]),
                     "summary_plain": str(unit.get("summary_plain") or ""),
                     "expected_artifacts": expected_artifacts,
@@ -863,6 +870,18 @@ def execute_run(
             uid = item["unit_id"]
             if uid not in units_by_id:
                 raise RunLifecycleError(f"执行时在 project.json 中未找到单元: {uid!r}")
+
+            unit = units_by_id[uid]
+            if scene_frames.enabled(unit) or scene_frames.enabled(item):
+                bible = read_json(proj_dir / "assets_bible.json")
+                try:
+                    quality_checks.validate_profiles(bible, [unit], only_bound=True)
+                    current = scene_frames.compile_spec(proj_dir, project, bible, unit, item["profile"])
+                except ValueError as exc:
+                    raise RunLifecycleError(f"{uid}: {exc}") from exc
+                if (current != item["spec_pro"]
+                        or item["input_hash"] != compute_input_hash(proj_dir, project, bible, unit)):
+                    raise RunLifecycleError(f"{uid} 定帧、参考图或配置已改变，请重新编译")
 
         # 非 host_native 先加载受信任适配器，避免适配器异常时误扣付费配额
         adapter = None
